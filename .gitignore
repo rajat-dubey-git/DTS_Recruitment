@@ -7,17 +7,10 @@ now_01.md
 now.md
 INSTRUCTIONS.md
 database command and value.txt
-database_phase2_agreements.sql
-database_additive_migration.sql
 *.sql
-database_add_customer_candidate_decisions.sql
-database_migration_user_deletion_and_invoice_selection.sql
-database_migration_requirement_skills.sql
-database_migration_digital_agreement_signature.sql
-database_migration_recruiter_sourcing.sql
-database_migration_staged_candidate_decisions.sql
-database_migration_phase1_to_phase3.sql
-database_shareable_migration.sql
+*.SQL
+*.docx
+*.DOCX
 *.txt
 .kilo/
 DTS_Private_Storage/
