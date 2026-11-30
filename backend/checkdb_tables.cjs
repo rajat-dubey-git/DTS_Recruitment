@@ -3,8 +3,8 @@ const mysql = require('mysql2/promise')
   const c = await mysql.createConnection({
     host: '127.0.0.1',
     port: 3306,
-    user: 'root',
-    password: '1234',
+    user: 'user',
+    password: 'password',
     database: 'dts_recruitment',
   })
   const [users] = await c.query("SELECT user_id, full_name, email, role, status, password_hash IS NULL AS no_hash FROM users WHERE role IN ('ADMIN','RECRUITER','CUSTOMER','CANDIDATE') ORDER BY user_id")
