@@ -3,8 +3,8 @@ const mysql = require('mysql2/promise')
   const c = await mysql.createConnection({
     host: '127.0.0.1',
     port: 3306,
-    user: 'root',
-    password: '1234',
+    user: 'username',
+    password: 'password',
     database: 'dts_recruitment',
   })
   const [tables] = await c.query('SHOW TABLES')
