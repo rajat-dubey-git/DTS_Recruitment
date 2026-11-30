@@ -209,26 +209,3 @@ Creating a CANDIDATE invitation through `POST /api/admin/users/invitations` also
 Candidate resume files are stored under the configured private storage root. Generated invoice PDFs are saved under its `invoice` directory before they are downloaded. Candidate portal uploads remain pending until an administrator attests to external verification and malware scanning. Recruiter-added resumes can be shared after explicit candidate consent without admin review; they remain marked pending and are not malware-scanned by the application. Customers see a warning before opening those resumes. Upload only files that are trusted and authorized to share.
 
 Run `npm test` for the focused candidate-account-linking tests, `npm run check` for backend syntax validation, and `npm run build` at the repository root for the frontend type-check/build.
-
-## Development Rules
-
-1. MySQL schema is the source of truth.
-2. Do not invent database fields or enum values in frontend code.
-3. Validate data in the backend before database operations.
-4. Use parameterized SQL queries.
-5. Use transactions for multi-table business operations.
-6. Never store plaintext passwords or OTPs.
-7. Keep secrets in environment variables.
-8. Do not commit `.env`, credentials, customer information or candidate documents.
-9. Use database migrations for schema changes.
-10. Protect all APIs with authentication and role-based authorization.
-
-## Security
-
-This project is under active development. It is not yet production-ready.
-
-Before deployment, verify SMTP deliverability, complete password-reset workflows, add automated access-control tests and audit logging, and review production infrastructure. OTP is not implemented and must not be presented as a login option until its delivery and verification workflows are built and tested.
-
-## Documentation
-
-See [INSTRUCTIONS.md](INSTRUCTIONS.md) for setup, database safety, environment configuration, testing and development guidelines.
