@@ -60,7 +60,15 @@ function normalizedLines(input) {
       throw httpError(`Service line ${index + 1} is invalid.`)
     }
     const serviceTypeId = positiveId(line.serviceTypeId, 'Service type')
-    const jobProfileId = positiveId(line.jobProfileId, 'Job profile')
+    const jobProfileId = line.jobProfileId == null || line.jobProfileId === ''
+      ? null
+      : positiveId(line.jobProfileId, 'Job profile')
+    const customJobProfile = validateText(line.customJobProfile, `Service line ${index + 1} custom job profile`, 150)
+    const hasCustomJobProfile = Boolean(customJobProfile)
+    if ((jobProfileId === null && !hasCustomJobProfile)
+      || (jobProfileId !== null && hasCustomJobProfile)) {
+      throw httpError(`Service line ${index + 1} must select or enter one job profile.`)
+    }
     const employmentSchedule = line.employmentSchedule ?? 'FULL_TIME'
     if (!['FULL_TIME', 'PART_TIME'].includes(employmentSchedule)) {
       throw httpError(`Service line ${index + 1} has an invalid schedule.`)
@@ -85,6 +93,7 @@ function normalizedLines(input) {
     return {
       serviceTypeId,
       jobProfileId,
+      customJobProfile,
       employmentSchedule,
       hoursPerWeek,
       headcount,
@@ -92,6 +101,46 @@ function normalizedLines(input) {
       feeValue,
     }
   })
+}
+
+async function resolveCustomJobProfiles(connection, lines, createdBy) {
+  const resolvedLines = []
+  for (const line of lines) {
+    if (!line.customJobProfile) {
+      resolvedLines.push(line)
+      continue
+    }
+
+    const [existing] = await connection.execute(
+      `SELECT job_profile_id
+       FROM job_profiles
+       WHERE LOWER(TRIM(profile_name)) = LOWER(?) AND status = 'ACTIVE'
+       LIMIT 1
+       FOR UPDATE`,
+      [line.customJobProfile],
+    )
+    let jobProfileId = existing[0]?.job_profile_id
+    if (!jobProfileId) {
+      const profileCode = `CUSTOM-${randomBytes(10).toString('hex').toUpperCase()}`
+      const [created] = await connection.execute(
+        `INSERT INTO job_profiles
+          (profile_code, profile_name, category, purpose, key_responsibilities,
+           qualifications, reporting_to, default_experience_min,
+           default_experience_max, status, created_by)
+         VALUES (?, ?, NULL, ?, ?, NULL, NULL, NULL, NULL, 'ACTIVE', ?)`,
+        [
+          profileCode,
+          line.customJobProfile,
+          'Customer-defined profile created from a service request.',
+          'Responsibilities will be defined in the associated service requirement.',
+          createdBy,
+        ],
+      )
+      jobProfileId = created.insertId
+    }
+    resolvedLines.push({ ...line, jobProfileId: Number(jobProfileId), customJobProfile: null })
+  }
+  return resolvedLines
 }
 
 async function getValidLines(connection, input) {
@@ -224,7 +273,8 @@ export async function createCustomerAgreement(user, input) {
       return getCustomerAgreementDetail(user.user_id, existing[0].agreement_id)
     }
 
-    const validatedLines = await getValidLines(connection, lines)
+    const resolvedLines = await resolveCustomJobProfiles(connection, lines, user.user_id)
+    const validatedLines = await getValidLines(connection, resolvedLines)
     const number = agreementNumber()
     const [agreementResult] = await connection.execute(
       `INSERT INTO agreements

@@ -72,7 +72,6 @@ export type RequirementIntakeOptions = {
     hoursPerWeek: number | null
     targetJoinDate: string | null
   }
-  jobProfiles: Array<{ job_profile_id: number; profile_code: string; profile_name: string }>
   serviceOrders: Array<{
     service_order_id: number
     order_number: string
@@ -82,14 +81,17 @@ export type RequirementIntakeOptions = {
 }
 
 export type RequirementCreationOptions = {
-  jobProfiles: Array<{ job_profile_id: number; profile_code: string; profile_name: string }>
-  serviceOrders: Array<{
-    service_order_id: number
-    order_number: string
-    title: string
-    agreement_number: string
+  customers: Array<{
+    customer_id: number
     company_name: string
+    has_eligible_service_order: boolean
   }>
+}
+
+export type RecruiterCandidateBatchResult = {
+  createdCount: number
+  message: string
+  candidates: Array<{ candidateId: number; candidateCode: string; fullName: string }>
 }
 
 export type RequirementIntakeForm = {
@@ -277,7 +279,8 @@ export type AgreementCatalog = {
 
 export type AgreementServiceLineInput = {
   serviceTypeId: number
-  jobProfileId: number
+  jobProfileId?: number | null
+  customJobProfile?: string
   employmentSchedule: 'FULL_TIME' | 'PART_TIME'
   hoursPerWeek: number | null
   headcount: number
@@ -716,7 +719,7 @@ export const workspaceApi = {
 
   async createRequirement(values: Record<string, unknown>) {
     try {
-      const response = await http.post<{ requirementId: number }>('/admin/requirements', values)
+      const response = await http.post<{ requirementId: number; requirementNumber: string; status: string }>('/admin/requirements', values)
       return response.data
     } catch (error) {
       throw new Error(messageFrom(error, 'Unable to create the requirement.'))
@@ -742,7 +745,6 @@ export const workspaceApi = {
   },
 
   async convertRequirementIntake(intakeId: number, values: {
-    jobProfileId: number
     serviceOrderId: number
     jobTitle: string
     skills: string[]
@@ -792,6 +794,18 @@ export const workspaceApi = {
       return response.data
     } catch (error) {
       throw new Error(messageFrom(error, 'Unable to assign this recruiter.'))
+    }
+  },
+
+  async createRecruiterCandidateBatch(formData: FormData) {
+    try {
+      const response = await http.post<RecruiterCandidateBatchResult>(
+        '/recruiter/candidates/bulk',
+        formData,
+      )
+      return response.data
+    } catch (error) {
+      throw new Error(messageFrom(error, 'Unable to create candidate profiles.'))
     }
   },
 

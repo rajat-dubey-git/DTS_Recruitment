@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs'
 import { mkdir, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pool } from '../config/db.js'
+import { normalizeRequirementSkills } from '../admin/requirement-skills.js'
 import { getCandidateProfileForUser } from './account-link.service.js'
 import { notifyAssignedRecruiters } from '../notifications/notification.service.js'
 
@@ -271,16 +272,48 @@ export async function updateMySkills(req, res, next) {
   try {
     const candidate = await getCandidateForUser(req.authUser.user_id)
     if (!candidate) throw httpError(404, 'Your candidate profile is not linked to this account.')
-    const { skillIds, skillId, experienceYears, proficiency } = req.body
-    if (skillIds !== undefined) {
-      if (!Array.isArray(skillIds)) throw httpError(400, 'skillIds must be an array.')
-      const parsedSkillIds = [...new Set(skillIds.map(Number))]
+    const { skillIds, skillNames, skillId, experienceYears, proficiency } = req.body
+    if (skillIds !== undefined || skillNames !== undefined) {
+      const submittedSkillIds = skillIds ?? []
+      if (!Array.isArray(submittedSkillIds)) throw httpError(400, 'skillIds must be an array.')
+      const parsedSkillIds = [...new Set(submittedSkillIds.map(Number))]
       if (parsedSkillIds.some((id) => !Number.isSafeInteger(id) || id < 1)) {
         throw httpError(400, 'Skill IDs must be positive whole numbers.')
+      }
+      const customSkillNames = normalizeRequirementSkills(skillNames)
+      if (parsedSkillIds.length + customSkillNames.length > 100) {
+        throw httpError(400, 'Select or add no more than 100 skills.')
       }
       const connection = await pool.getConnection()
       try {
         await connection.beginTransaction()
+        if (parsedSkillIds.length) {
+          const [catalogSkills] = await connection.execute(
+            `SELECT skill_id FROM skills
+             WHERE skill_id IN (${parsedSkillIds.map(() => '?').join(',')})`,
+            parsedSkillIds,
+          )
+          if (catalogSkills.length !== parsedSkillIds.length) {
+            throw httpError(400, 'One or more selected skills are no longer available.')
+          }
+        }
+        const selectedSkillIds = new Set(parsedSkillIds)
+        for (const skillName of customSkillNames) {
+          const [matches] = await connection.execute(
+            `SELECT skill_id FROM skills
+             WHERE LOWER(TRIM(skill_name)) = LOWER(?) LIMIT 1 FOR UPDATE`,
+            [skillName],
+          )
+          let customSkillId = matches[0]?.skill_id
+          if (!customSkillId) {
+            const [created] = await connection.execute(
+              'INSERT INTO skills (skill_name, skill_category) VALUES (?, NULL)',
+              [skillName],
+            )
+            customSkillId = created.insertId
+          }
+          selectedSkillIds.add(Number(customSkillId))
+        }
         const [existingSkills] = await connection.execute(
           `SELECT skill_id, experience_years, proficiency
            FROM candidate_skills WHERE candidate_id = ?`,
@@ -288,7 +321,7 @@ export async function updateMySkills(req, res, next) {
         )
         const existingById = new Map(existingSkills.map((row) => [Number(row.skill_id), row]))
         await connection.execute('DELETE FROM candidate_skills WHERE candidate_id = ?', [candidate.candidate_id])
-        for (const id of parsedSkillIds) {
+        for (const id of selectedSkillIds) {
           const existing = existingById.get(id)
           await connection.execute(
             `INSERT INTO candidate_skills
@@ -360,7 +393,7 @@ export async function getOpenRequirements(req, res, next) {
        JOIN service_orders so ON so.service_order_id = r.service_order_id
        JOIN agreements a ON a.agreement_id = so.agreement_id
        JOIN customers c ON c.customer_id = a.customer_id
-       JOIN job_profiles jp ON jp.job_profile_id = r.job_profile_id
+       LEFT JOIN job_profiles jp ON jp.job_profile_id = r.job_profile_id
        WHERE ${conditions.join(' AND ')}
        ORDER BY r.published_at DESC, r.created_at DESC`,
       params,

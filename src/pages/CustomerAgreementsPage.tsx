@@ -1,8 +1,7 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { CheckCircle, Download, FileCheck2, FileText, Info, Plus, Send, Trash2 } from 'lucide-react'
-import { Link } from 'react-router-dom'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { workspaceApi } from '../api/workspace'
 import type {
   AgreementCatalog,
@@ -12,12 +11,13 @@ import type {
 } from '../api/workspace'
 import AgreementSampleTemplateModal from '../components/AgreementSampleTemplateModal'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
-import { v4 as uuidv4 } from 'uuid'
 import { useAuth } from '../context/AuthContext'
+import { useToast } from '../context/ToastContext'
 
 type DraftLine = {
   serviceTypeId: string
   jobProfileId: string
+  customJobProfile: string
   employmentSchedule: 'FULL_TIME' | 'PART_TIME'
   hoursPerWeek: string
   headcount: string
@@ -27,7 +27,8 @@ type DraftLine = {
 function blankLine(catalog: AgreementCatalog | null): DraftLine {
   return {
     serviceTypeId: catalog?.serviceTypes[0] ? String(catalog.serviceTypes[0].service_type_id) : '',
-    jobProfileId: catalog?.jobProfiles[0] ? String(catalog.jobProfiles[0].job_profile_id) : '',
+    jobProfileId: catalog?.jobProfiles[0] ? String(catalog.jobProfiles[0].job_profile_id) : 'CUSTOM',
+    customJobProfile: '',
     employmentSchedule: 'FULL_TIME',
     hoursPerWeek: '',
     headcount: '1',
@@ -318,7 +319,9 @@ function AgreementDetailPanel({
   )
 }
 
-export default function CustomerAgreementsPage() {
+type CustomerAgreementsPageMode = 'agreements' | 'create-service'
+
+export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreementsPageMode }) {
   const [catalog, setCatalog] = useState<AgreementCatalog | null>(null)
   const [agreements, setAgreements] = useState<AgreementListItem[]>([])
   const [lines, setLines] = useState<DraftLine[]>([])
@@ -327,32 +330,29 @@ export default function CustomerAgreementsPage() {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
   const [showSampleTemplate, setShowSampleTemplate] = useState(false)
   const requestKey = useRef<string | null>(null)
   const [filter, setFilter] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
-
-  const loadData = async () => {
-    const [catalogResult, agreementRows] = await Promise.all([
-      workspaceApi.agreementCatalog(),
-      workspaceApi.listCustomerAgreements(),
-    ])
-    setCatalog(catalogResult)
-    setAgreements(agreementRows)
-    setCustomerId((current) => current || String(catalogResult.customers[0]?.customer_id ?? ''))
-    setLines((current) => current.length ? current : [blankLine(catalogResult)])
-  }
+  const navigate = useNavigate()
+  const showToast = useToast()
 
   useEffect(() => {
     let active = true
-    Promise.all([workspaceApi.agreementCatalog(), workspaceApi.listCustomerAgreements()])
+    setLoading(true)
+    setError('')
+    const catalogRequest = mode === 'create-service'
+      ? workspaceApi.agreementCatalog()
+      : Promise.resolve(null)
+    Promise.all([catalogRequest, workspaceApi.listCustomerAgreements()])
       .then(([catalogResult, agreementRows]) => {
         if (!active) return
-        setCatalog(catalogResult)
         setAgreements(agreementRows)
-        setCustomerId(String(catalogResult.customers[0]?.customer_id ?? ''))
-        setLines([blankLine(catalogResult)])
+        if (catalogResult) {
+          setCatalog(catalogResult)
+          setCustomerId((current) => current || String(catalogResult.customers[0]?.customer_id ?? ''))
+          setLines((current) => current.length ? current : [blankLine(catalogResult)])
+        }
       })
       .catch((loadError: unknown) => {
         if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load agreements.')
@@ -361,7 +361,7 @@ export default function CustomerAgreementsPage() {
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [])
+  }, [mode])
 
   const updateLine = (index: number, patch: Partial<DraftLine>) => {
     setLines((current) => current.map((line, lineIndex) => (
@@ -372,19 +372,19 @@ export default function CustomerAgreementsPage() {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!customerId) {
-      setError('Your account is not associated with a customer company. Contact the administrator.')
+      showToast('Your account is not associated with a customer company. Contact the administrator.', 'error')
       return
     }
     setSubmitting(true)
     setError('')
-    setMessage('')
     try {
       requestKey.current ??= crypto.randomUUID()
       const serviceLines: AgreementServiceLineInput[] = lines.map((line) => ({
         serviceTypeId: Number(line.serviceTypeId),
-        jobProfileId: Number(line.jobProfileId),
+        jobProfileId: line.jobProfileId === 'CUSTOM' ? null : Number(line.jobProfileId),
+        customJobProfile: line.jobProfileId === 'CUSTOM' ? line.customJobProfile : undefined,
         employmentSchedule: line.employmentSchedule,
-        hoursPerWeek: line.employmentSchedule === 'PART_TIME' ? Number(line.hoursPerWeek) : null,
+        hoursPerWeek: line.hoursPerWeek === '' ? null : Number(line.hoursPerWeek),
         headcount: Number(line.headcount),
         scopeDescription: line.scopeDescription || undefined,
       }))
@@ -394,12 +394,14 @@ export default function CustomerAgreementsPage() {
         serviceLines,
       })
       requestKey.current = null
-      setMessage(`Agreement ${created.agreement.agreementNumber} was submitted for administrator review.`)
-      setSelectedAgreementId(created.agreement.agreementId)
+      showToast(`Agreement ${created.agreement.agreementNumber} was created and submitted for administrator review.`)
       setLines([blankLine(catalog)])
-      await loadData()
+      navigate('/app/agreements')
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Unable to submit your service selection.')
+      showToast(
+        submitError instanceof Error ? submitError.message : 'Unable to create the agreement.',
+        'error',
+      )
     } finally {
       setSubmitting(false)
     }
@@ -407,7 +409,7 @@ export default function CustomerAgreementsPage() {
 
   const refreshList = () => {
     void workspaceApi.listCustomerAgreements().then(setAgreements).catch((loadError: unknown) => {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to refresh agreements.')
+      showToast(loadError instanceof Error ? loadError.message : 'Unable to refresh agreements.', 'error')
     })
   }
 
@@ -419,10 +421,9 @@ export default function CustomerAgreementsPage() {
         ? 'draft'
         : null
     if (!kind) {
-      setError('No agreement PDF is available for download yet.')
+      showToast('No agreement PDF is available for download yet.', 'error')
       return
     }
-    setError('')
     try {
       const blob = await workspaceApi.downloadAgreementDocument(
         'customer',
@@ -432,13 +433,15 @@ export default function CustomerAgreementsPage() {
       )
       downloadBlob(blob, `${agreement.agreement_number}-v${agreement.version_number}-${kind}.pdf`)
     } catch (downloadError) {
-      setError(downloadError instanceof Error ? downloadError.message : 'Unable to download the agreement PDF.')
+      showToast(
+        downloadError instanceof Error ? downloadError.message : 'Unable to download the agreement PDF.',
+        'error',
+      )
     }
   }
 
   const downloadListDocument = async (agreement: AgreementListItem, kind: 'draft' | 'signed') => {
     if (!agreement.agreement_version_id) return
-    setError('')
     try {
       const blob = await workspaceApi.downloadAgreementDocument(
         'customer',
@@ -448,7 +451,7 @@ export default function CustomerAgreementsPage() {
       )
       downloadBlob(blob, `${agreement.agreement_number}-v${agreement.version_number}-${kind}.pdf`)
     } catch (downloadError) {
-      setError(downloadError instanceof Error ? downloadError.message : 'Unable to download the PDF.')
+      showToast(downloadError instanceof Error ? downloadError.message : 'Unable to download the PDF.', 'error')
     }
   }
 
@@ -475,28 +478,31 @@ export default function CustomerAgreementsPage() {
     <div className="agreement-page">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">CUSTOMER AGREEMENTS</div>
-          <h1>Services and agreements</h1>
-          <p>Choose your services, review the draft, then sign and upload the approved PDF.</p>
+          <div className="eyebrow">{mode === 'create-service' ? 'CREATE SERVICE' : 'CUSTOMER AGREEMENTS'}</div>
+          <h1>{mode === 'create-service' ? 'Create Service' : 'Agreements'}</h1>
+          <p>{mode === 'create-service'
+            ? 'Choose the services and job profiles you need to create an agreement request.'
+            : 'Review your submitted agreements, status, and available documents.'}</p>
         </div>
-        <button
-          type="button"
-          className="btn btn-outline"
-          onClick={() => setShowSampleTemplate(true)}
-          title="View standard agreement template and legal clauses"
-        >
-          <FileText size={15} /> Sample Agreement Template
-        </button>
+        {mode === 'create-service' && (
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => setShowSampleTemplate(true)}
+            title="View standard agreement template and legal clauses"
+          >
+            <FileText size={15} /> Sample Agreement Template
+          </button>
+        )}
       </div>
 
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="agreement-success" role="status">{message}</div>}
-      {loading && <div className="panel database-message" role="status">Loading agreement workspaceâ€¦</div>}
-      {!loading && catalog?.customers.length === 0 && (
+      {loading && <div className="panel database-message" role="status">Loading agreement workspace…</div>}
+      {mode === 'create-service' && !loading && catalog?.customers.length === 0 && (
         <div className="panel database-message">Your account is not connected to a customer company. Contact the administrator.</div>
       )}
 
-      {!loading && catalog && catalog.customers.length > 0 && (
+      {mode === 'create-service' && !loading && catalog && catalog.customers.length > 0 && (
         <form className="panel agreement-request-form" onSubmit={(event) => void submit(event)}>
           <div className="agreement-section-heading">
             <div>
@@ -544,14 +550,30 @@ export default function CustomerAgreementsPage() {
                     Job profile
                     <select
                       value={line.jobProfileId}
-                      onChange={(event) => updateLine(index, { jobProfileId: event.target.value })}
+                      onChange={(event) => updateLine(index, {
+                        jobProfileId: event.target.value,
+                        customJobProfile: event.target.value === 'CUSTOM' ? line.customJobProfile : '',
+                      })}
                       required
                     >
+                      <option value="CUSTOM">Write a new shared profile</option>
                       {catalog.jobProfiles.map((profile) => (
                         <option key={profile.job_profile_id} value={profile.job_profile_id}>{profile.profile_name}</option>
                       ))}
                     </select>
                   </label>
+                  {line.jobProfileId === 'CUSTOM' && (
+                    <label>
+                      New job profile name
+                      <input
+                        value={line.customJobProfile}
+                        maxLength={150}
+                        required
+                        onChange={(event) => updateLine(index, { customJobProfile: event.target.value })}
+                      />
+                      <small>This profile will be added to the shared catalog for future requests.</small>
+                    </label>
+                  )}
                   <label>
                     Schedule
                     <select
@@ -611,8 +633,8 @@ export default function CustomerAgreementsPage() {
             <button type="button" className="btn btn-outline" onClick={addLine}>
               <Plus size={15} /> Add another service
             </button>
-            <button type="submit" className="btn btn-primary" disabled={submitting || !catalog.serviceTypes.length || !catalog.jobProfiles.length}>
-              <Send size={15} /> {submitting ? 'Submittingâ€¦' : 'Submit for admin review'}
+            <button type="submit" className="btn btn-primary" disabled={submitting || !catalog.serviceTypes.length}>
+              <Send size={15} /> {submitting ? 'Submitting…' : 'Submit for admin review'}
             </button>
           </div>
           <p className="agreement-disclaimer">
@@ -621,6 +643,7 @@ export default function CustomerAgreementsPage() {
         </form>
       )}
 
+      {mode === 'agreements' && (
       <section className="panel agreement-list-panel">
         <div className="agreement-section-heading">
           <div>
@@ -692,15 +715,16 @@ export default function CustomerAgreementsPage() {
           onPageChange={agreementPage.setPage}
         />
       </section>
+      )}
 
-      {selectedAgreementId !== null && (
+      {mode === 'agreements' && selectedAgreementId !== null && (
         <AgreementDetailPanel
           agreementId={selectedAgreementId}
           onChanged={refreshList}
         />
       )}
 
-      {showSampleTemplate && (
+      {mode === 'create-service' && showSampleTemplate && (
         <AgreementSampleTemplateModal onClose={() => setShowSampleTemplate(false)} />
       )}
     </div>

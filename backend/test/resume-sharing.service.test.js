@@ -5,7 +5,12 @@ import {
   shareEligibleCandidateApplications,
 } from '../src/recruiter/resume-sharing.service.js'
 
-function createConnection({ hasVerifiedResume = true, activeShareId = null } = {}) {
+function createConnection({
+  hasVerifiedResume = true,
+  candidateSource = 'RECRUITER_ADDED',
+  uploaderRole = 'RECRUITER',
+  activeShareId = null,
+} = {}) {
   const statements = []
   return {
     statements,
@@ -18,12 +23,28 @@ function createConnection({ hasVerifiedResume = true, activeShareId = null } = {
           candidate_id: 31,
           recruiter_id: 41,
           customer_id: 51,
+          candidate_source: candidateSource,
         }], []]
       }
       if (query.includes('FROM candidate_consents')) return [[{ candidate_consent_id: 1 }], []]
       if (query.includes('SELECT cc.contact_id')) return [[{ contact_id: 61 }], []]
       if (query.includes('FROM candidate_documents')) {
-        return [hasVerifiedResume ? [{ document_id: 71 }] : [], []]
+        if (hasVerifiedResume) {
+          return [[{
+            document_id: 71,
+            verification_status: 'VERIFIED',
+            malware_scan_status: 'CLEAN',
+            candidate_source: candidateSource,
+            uploaded_by_role: uploaderRole,
+          }], []]
+        }
+        return [[{
+          document_id: 71,
+          verification_status: 'PENDING',
+          malware_scan_status: 'PENDING',
+          candidate_source: candidateSource,
+          uploaded_by_role: uploaderRole,
+        }], []]
       }
       if (query.includes('FROM resume_shares')) {
         return [activeShareId ? [{ share_id: activeShareId }] : [], []]
@@ -47,8 +68,23 @@ test('shares an eligible submitted candidate and notifies the customer', async (
   assert.ok(connection.statements.some(({ query }) => query.startsWith('INSERT INTO notifications')))
 })
 
-test('does not share until the current resume is verified and security-cleared', async () => {
+test('shares recruiter-uploaded resumes immediately without claiming they were scanned', async () => {
   const connection = createConnection({ hasVerifiedResume: false })
+
+  const result = await createCustomerResumeShare(connection, 17, 41)
+
+  assert.deepEqual(result, { shareId: 81, alreadyShared: false })
+  const documentQuery = connection.statements.find(({ query }) => query.includes('FROM candidate_documents'))
+  assert.match(documentQuery.query, /uploaded_by_role/)
+  assert.equal(connection.statements.some(({ query }) => query.startsWith('UPDATE candidate_documents')), false)
+})
+
+test('does not share other pending resumes until verified and security-cleared', async () => {
+  const connection = createConnection({
+    hasVerifiedResume: false,
+    candidateSource: 'PORTAL',
+    uploaderRole: 'CUSTOMER',
+  })
 
   const result = await createCustomerResumeShare(connection, 17, 41)
 

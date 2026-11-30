@@ -102,7 +102,7 @@ export default function RecruiterCandidatesPage() {
       })
       setSubmittedIds((current) => new Set(current).add(candidate.candidate_id))
       setConsentConfirmed(false)
-      setMessage(result.message)
+      setMessage(result.emailWarning ? `${result.message} ${result.emailWarning}` : result.message)
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Unable to submit this candidate.')
     } finally {

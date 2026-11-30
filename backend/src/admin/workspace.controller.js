@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { pool } from '../config/db.js'
 import { ensureServiceOrdersForActiveAgreements } from '../agreements/agreement.service.js'
 import {
@@ -306,9 +307,7 @@ async function insertWorkspaceRecord(module, input, actorId) {
   }
 
   if (module === 'requirements') {
-    const requirementNumber = requiredText(input, 'requirementNumber', 'Requirement number', 50)
-    const serviceOrderId = positiveId(input.serviceOrderId, 'approved service order')
-    const jobProfileId = positiveId(input.jobProfileId, 'active job profile')
+    const customerId = positiveId(input.customerId, 'customer')
     const jobTitle = requiredText(input, 'jobTitle', 'Job title', 150)
     const skills = normalizeRequirementSkills(input.skills)
     const jobDescription = requiredText(input, 'jobDescription', 'Job description', 60000)
@@ -343,7 +342,8 @@ async function insertWorkspaceRecord(module, input, actorId) {
         `SELECT so.service_order_id
          FROM service_orders so
          INNER JOIN agreements a ON a.agreement_id = so.agreement_id
-         WHERE so.service_order_id = ? AND a.status = 'ACTIVE'
+         INNER JOIN customers c ON c.customer_id = a.customer_id
+         WHERE a.customer_id = ? AND c.status = 'ACTIVE' AND a.status = 'ACTIVE'
            AND so.status IN ('APPROVED', 'IN_PROGRESS')
            AND EXISTS (
              SELECT 1
@@ -354,36 +354,26 @@ async function insertWorkspaceRecord(module, input, actorId) {
                AND active_version.status = 'ACTIVE'
                AND line.service_type_id = so.service_type_id
            )
-         LIMIT 1
+          ORDER BY so.created_at DESC, so.service_order_id DESC
+          LIMIT 1
          FOR UPDATE`,
-        [serviceOrderId],
+        [customerId],
       )
       if (!orders[0]) {
-        throw Object.assign(new Error('Select an approved or in-progress service order.'), { statusCode: 409 })
+        throw Object.assign(new Error('The selected customer must have an active approved service order.'), { statusCode: 409 })
       }
 
-      const [profiles] = await connection.execute(
-        `SELECT job_profile_id
-         FROM job_profiles
-         WHERE job_profile_id = ? AND status = 'ACTIVE'
-         LIMIT 1`,
-        [jobProfileId],
-      )
-      if (!profiles[0]) {
-        throw Object.assign(new Error('Select an active job profile.'), { statusCode: 409 })
-      }
-
+      const requirementNumber = `REQ-ADM-${new Date().toISOString().slice(0, 7).replace('-', '')}-${randomBytes(4).toString('hex').toUpperCase()}`
       const [result] = await connection.execute(
         `INSERT INTO job_requirements
           (requirement_number, service_order_id, job_profile_id, raised_by_user_id,
            job_title, job_description, headcount, work_mode, work_location,
            experience_min_years, experience_max_years, salary_min, salary_max,
-           employment_schedule, hours_per_week, target_join_date, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL')`,
+           employment_schedule, hours_per_week, target_join_date, status, published_at)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', CURRENT_TIMESTAMP)`,
         [
           requirementNumber,
-          serviceOrderId,
-          jobProfileId,
+          orders[0].service_order_id,
           actorId,
           jobTitle,
           jobDescription,
@@ -402,7 +392,11 @@ async function insertWorkspaceRecord(module, input, actorId) {
 
       await attachRequirementSkills(connection, result.insertId, skills)
       await connection.commit()
-      return { requirementId: Number(result.insertId) }
+      return {
+        requirementId: Number(result.insertId),
+        requirementNumber,
+        status: 'OPEN',
+      }
     } catch (error) {
       await connection.rollback()
       throw error
@@ -789,7 +783,8 @@ export function listServiceOrders(req, res, next) {
 export function listRequirements(req, res, next) {
   return listPage(req, res, next, {
     columns: `r.requirement_id, r.requirement_number, c.company_name,
-      r.job_title, jp.profile_name, r.headcount, r.work_mode, r.status, r.created_at,
+      r.job_title, COALESCE(jp.profile_name, 'Custom requirements') AS profile_name,
+      r.headcount, r.work_mode, r.status, r.created_at,
       (SELECT GROUP_CONCAT(DISTINCT assigned_user.full_name ORDER BY assigned_user.full_name SEPARATOR ', ')
        FROM requirement_assignments assigned
        INNER JOIN users assigned_user ON assigned_user.user_id = assigned.recruiter_id
@@ -799,7 +794,7 @@ export function listRequirements(req, res, next) {
       INNER JOIN service_orders so ON so.service_order_id = r.service_order_id
       INNER JOIN agreements a ON a.agreement_id = so.agreement_id
       INNER JOIN customers c ON c.customer_id = a.customer_id
-      INNER JOIN job_profiles jp ON jp.job_profile_id = r.job_profile_id`,
+      LEFT JOIN job_profiles jp ON jp.job_profile_id = r.job_profile_id`,
     searchColumns: ['r.requirement_number', 'c.company_name', 'r.job_title', 'jp.profile_name'],
     statusColumn: 'r.status',
     filterColumns: [
@@ -944,31 +939,34 @@ export async function assignRequirementRecruiter(req, res, next) {
 export async function getRequirementCreationOptions(req, res, next) {
   try {
     await ensureServiceOrdersForActiveAgreements(req.authUser.user_id)
-    const [jobProfiles] = await pool.execute(
-      `SELECT job_profile_id, profile_code, profile_name
-       FROM job_profiles
-       WHERE status = 'ACTIVE'
-       ORDER BY profile_name, job_profile_id`,
-    )
-    const [serviceOrders] = await pool.execute(
-      `SELECT so.service_order_id, so.order_number, so.title,
-              a.agreement_number, c.company_name
-       FROM service_orders so
-       INNER JOIN agreements a ON a.agreement_id = so.agreement_id
-       INNER JOIN customers c ON c.customer_id = a.customer_id
-       WHERE a.status = 'ACTIVE' AND so.status IN ('APPROVED', 'IN_PROGRESS')
-         AND EXISTS (
+    const [customers] = await pool.execute(
+      `SELECT c.customer_id, c.company_name,
+         EXISTS (
            SELECT 1
-           FROM agreement_versions active_version
-           INNER JOIN agreement_service_lines line
-             ON line.agreement_version_id = active_version.agreement_version_id
-           WHERE active_version.agreement_id = a.agreement_id
-             AND active_version.status = 'ACTIVE'
-             AND line.service_type_id = so.service_type_id
-         )
-       ORDER BY c.company_name, so.order_number, so.service_order_id`,
+           FROM service_orders so
+           INNER JOIN agreements a ON a.agreement_id = so.agreement_id
+           WHERE a.customer_id = c.customer_id AND a.status = 'ACTIVE'
+             AND so.status IN ('APPROVED', 'IN_PROGRESS')
+             AND EXISTS (
+               SELECT 1
+               FROM agreement_versions active_version
+               INNER JOIN agreement_service_lines line
+                 ON line.agreement_version_id = active_version.agreement_version_id
+               WHERE active_version.agreement_id = a.agreement_id
+                 AND active_version.status = 'ACTIVE'
+                 AND line.service_type_id = so.service_type_id
+             )
+         ) AS has_eligible_service_order
+       FROM customers c
+       WHERE c.status = 'ACTIVE'
+       ORDER BY c.company_name, c.customer_id`,
     )
-    return res.json({ jobProfiles, serviceOrders })
+    return res.json({
+      customers: customers.map((customer) => ({
+        ...customer,
+        has_eligible_service_order: Number(customer.has_eligible_service_order) === 1,
+      })),
+    })
   } catch (error) {
     return next(error)
   }

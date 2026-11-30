@@ -9,10 +9,32 @@ import {
 } from '../notifications/notification.service.js'
 import {
   createCustomerResumeShare,
+  isResumeDocumentShareable,
 } from './resume-sharing.service.js'
+import { createRecruiterCandidateBatch } from './candidate-intake.service.js'
+import { sendCandidateLifecycleEmail } from '../services/email.service.js'
+import { assertInterviewSchedulingAllowed } from './application-workflow.js'
 
 function httpError(statusCode, message) {
   return Object.assign(new Error(message), { statusCode })
+}
+
+export async function createRecruiterCandidates(req, res, next) {
+  try {
+    let candidates
+    try {
+      candidates = JSON.parse(req.body?.candidates ?? '')
+    } catch {
+      throw httpError(400, 'Candidate details must be valid JSON.')
+    }
+    const result = await createRecruiterCandidateBatch(req.authUser.user_id, candidates, req.files)
+    return res.status(201).json({
+      ...result,
+      message: `${result.createdCount} candidate profile(s) created. After candidate consent, profiles can be submitted and shared without administrator review.`,
+    })
+  } catch (error) {
+    return next(error)
+  }
 }
 
 async function saveRecruiterConsent(executor, candidateId, requirementId, customerId, userId, consentMethod = 'OTHER') {
@@ -92,7 +114,7 @@ export async function getRecruiterRequirements(req, res, next) {
       INNER JOIN customers c
         ON c.customer_id = ag.customer_id
 
-      INNER JOIN job_profiles jp
+      LEFT JOIN job_profiles jp
         ON jp.job_profile_id = r.job_profile_id
 
       WHERE
@@ -148,6 +170,7 @@ export async function getRequirementSubmissions(req, res, next) {
         c.mobile AS candidate_phone,
         c.total_experience_years,
         CONCAT_WS(', ', c.current_city, c.current_state) AS current_location,
+        c.source AS candidate_source,
         (SELECT GROUP_CONCAT(s.skill_name ORDER BY s.skill_name SEPARATOR ', ')
          FROM candidate_skills cs
          INNER JOIN skills s ON s.skill_id = cs.skill_id
@@ -166,6 +189,14 @@ export async function getRequirementSubmissions(req, res, next) {
            AND cd.is_current = 1
          ORDER BY cd.uploaded_at DESC
          LIMIT 1) AS resume_malware_scan_status,
+        (SELECT uploader.role
+         FROM candidate_documents cd
+         LEFT JOIN users uploader ON uploader.user_id = cd.uploaded_by
+         WHERE cd.candidate_id = c.candidate_id
+           AND cd.document_type = 'RESUME'
+           AND cd.is_current = 1
+         ORDER BY cd.uploaded_at DESC
+         LIMIT 1) AS resume_uploaded_by_role,
         rs.share_id,
         rs.access_expires_at,
         rs.status AS share_status,
@@ -219,6 +250,25 @@ export async function getRecruiterApplications(req, res, next) {
       `SELECT a.application_id, a.application_number, a.status, a.applied_at,
               a.requirement_id, a.candidate_id,
               s.selection_id,
+              (SELECT d.decision
+               FROM customer_candidate_decisions d
+               INNER JOIN resume_shares decision_share ON decision_share.share_id = d.share_id
+               WHERE decision_share.application_id = a.application_id
+                 AND d.customer_id = agreement.customer_id
+               ORDER BY d.decision_id DESC
+               LIMIT 1) AS customer_decision,
+              (SELECT d.notes
+               FROM customer_candidate_decisions d
+               INNER JOIN resume_shares decision_share ON decision_share.share_id = d.share_id
+               WHERE decision_share.application_id = a.application_id
+                 AND d.customer_id = agreement.customer_id
+               ORDER BY d.decision_id DESC
+               LIMIT 1) AS customer_decision_notes,
+              (SELECT i.status
+               FROM interviews i
+               WHERE i.application_id = a.application_id
+               ORDER BY i.round_number DESC
+               LIMIT 1) AS latest_interview_status,
               CONCAT_WS(' ', candidate.first_name, candidate.last_name) AS candidate_name,
               candidate.email AS candidate_email,
               candidate.mobile AS candidate_mobile,
@@ -251,10 +301,10 @@ export async function updateRecruiterApplicationStatus(req, res, next) {
     const nextStatus = req.body?.status
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
     const transitions = {
-      APPLIED: ['SCREENING', 'REJECTED'],
-      SCREENING: ['SHORTLISTED', 'REJECTED'],
-      SHORTLISTED: ['INTERVIEW', 'REJECTED'],
-      INTERVIEW: ['SELECTED', 'REJECTED'],
+      APPLIED: [],
+      SCREENING: [],
+      SHORTLISTED: ['SELECTED'],
+      INTERVIEW: [],
       SELECTED: [],
       REJECTED: [],
       WITHDRAWN: [],
@@ -272,6 +322,7 @@ export async function updateRecruiterApplicationStatus(req, res, next) {
     const scope = applicationScope(req)
     const [applications] = await connection.execute(
       `SELECT a.status, c.user_id AS candidate_user_id,
+              c.email AS candidate_email, CONCAT_WS(' ', c.first_name, c.last_name) AS candidate_name,
               candidate_user.status AS candidate_user_status,
               r.requirement_id, r.requirement_number, r.job_title, agreement.customer_id,
               EXISTS (
@@ -281,11 +332,12 @@ export async function updateRecruiterApplicationStatus(req, res, next) {
                 WHERE rs.application_id = a.application_id
                   AND cc.customer_id = agreement.customer_id
                   AND cc.status = 'ACTIVE'
-                  AND rs.status IN ('SHARED', 'VIEWED')
-              ) AS is_shared
+              ) AS is_shared,
+              owner.full_name AS recruiter_name, owner.email AS recruiter_email
        FROM applications a
        INNER JOIN candidates c ON c.candidate_id = a.candidate_id
        LEFT JOIN users candidate_user ON candidate_user.user_id = c.user_id
+       LEFT JOIN users owner ON owner.user_id = a.recruiter_id
        INNER JOIN job_requirements r ON r.requirement_id = a.requirement_id
        INNER JOIN service_orders so ON so.service_order_id = r.service_order_id
        INNER JOIN agreements agreement ON agreement.agreement_id = so.agreement_id
@@ -341,7 +393,23 @@ export async function updateRecruiterApplicationStatus(req, res, next) {
       })
     }
     await connection.commit()
-    return res.json({ message: 'Application status updated.', status: nextStatus })
+    const sender = req.authUser.role === 'RECRUITER'
+      ? { name: req.authUser.full_name, email: req.authUser.email }
+      : { name: application.recruiter_name, email: application.recruiter_email }
+    const email = await sendCandidateLifecycleEmail({
+      to: application.candidate_email,
+      candidateName: application.candidate_name,
+      recruiterName: sender.name,
+      recruiterEmail: sender.email,
+      subject: `Application update: ${application.job_title}`,
+      message: `Your application for ${application.job_title} (${application.requirement_number}) is now ${nextStatus.replace(/_/g, ' ')}.${reason ? ` Recruiter note: ${reason}` : ''}`,
+    })
+    return res.json({
+      message: 'Application status updated.',
+      status: nextStatus,
+      emailSent: email.sent,
+      emailWarning: email.warning,
+    })
   } catch (error) {
     await connection.rollback()
     return next(error)
@@ -410,8 +478,21 @@ export async function scheduleRecruiterInterview(req, res, next) {
     await connection.beginTransaction()
     const [applications] = await connection.execute(
       `SELECT a.application_id, a.status, c.user_id AS candidate_user_id,
+              c.email AS candidate_email, CONCAT_WS(' ', c.first_name, c.last_name) AS candidate_name,
               candidate_user.status AS candidate_user_status,
               r.requirement_id, r.requirement_number, r.job_title, agreement.customer_id,
+              (SELECT d.decision
+               FROM customer_candidate_decisions d
+               INNER JOIN resume_shares decision_share ON decision_share.share_id = d.share_id
+               WHERE decision_share.application_id = a.application_id
+                 AND d.customer_id = agreement.customer_id
+               ORDER BY d.decision_id DESC
+               LIMIT 1) AS latest_customer_decision,
+              (SELECT i.status
+               FROM interviews i
+               WHERE i.application_id = a.application_id
+               ORDER BY i.round_number DESC
+               LIMIT 1) AS latest_interview_status,
               EXISTS (
                 SELECT 1
                 FROM resume_shares rs
@@ -419,11 +500,12 @@ export async function scheduleRecruiterInterview(req, res, next) {
                 WHERE rs.application_id = a.application_id
                   AND cc.customer_id = agreement.customer_id
                   AND cc.status = 'ACTIVE'
-                  AND rs.status IN ('SHARED', 'VIEWED')
-              ) AS is_shared
+              ) AS is_shared,
+              owner.full_name AS recruiter_name, owner.email AS recruiter_email
        FROM applications a
        INNER JOIN candidates c ON c.candidate_id = a.candidate_id
        LEFT JOIN users candidate_user ON candidate_user.user_id = c.user_id
+       LEFT JOIN users owner ON owner.user_id = a.recruiter_id
        INNER JOIN job_requirements r ON r.requirement_id = a.requirement_id
        INNER JOIN service_orders so ON so.service_order_id = r.service_order_id
        INNER JOIN agreements agreement ON agreement.agreement_id = so.agreement_id
@@ -433,9 +515,12 @@ export async function scheduleRecruiterInterview(req, res, next) {
       [applicationId, ...scope.values],
     )
     if (!applications[0]) throw httpError(404, 'Application not found or not assigned to you.')
-    if (['SELECTED', 'REJECTED', 'WITHDRAWN'].includes(applications[0].status)) {
-      throw httpError(409, 'An interview cannot be scheduled for a selected, rejected or withdrawn application.')
-    }
+    const application = applications[0]
+    assertInterviewSchedulingAllowed({
+      applicationStatus: application.status,
+      latestCustomerDecision: application.latest_customer_decision,
+      latestInterviewStatus: application.latest_interview_status,
+    })
 
     const [rounds] = await connection.execute(
       'SELECT COALESCE(MAX(round_number), 0) + 1 AS next_round FROM interviews WHERE application_id = ?',
@@ -457,6 +542,18 @@ export async function scheduleRecruiterInterview(req, res, next) {
         req.authUser.user_id,
       ],
     )
+    if (application.status === 'SCREENING') {
+      await connection.execute(
+        "UPDATE applications SET status = 'INTERVIEW' WHERE application_id = ?",
+        [applicationId],
+      )
+      await connection.execute(
+        `INSERT INTO application_status_history
+          (application_id, old_status, new_status, changed_by, change_reason)
+         VALUES (?, 'SCREENING', 'INTERVIEW', ?, 'Recruiter scheduled the first interview after screening passed.')`,
+        [applicationId, req.authUser.user_id],
+      )
+    }
     if (applications[0].candidate_user_id && applications[0].candidate_user_status === 'ACTIVE') {
       await createNotification(connection, {
         userId: applications[0].candidate_user_id,
@@ -475,7 +572,29 @@ export async function scheduleRecruiterInterview(req, res, next) {
       })
     }
     await connection.commit()
-    return res.status(201).json({ interviewId: result.insertId, message: 'Interview scheduled.' })
+    const sender = req.authUser.role === 'RECRUITER'
+      ? { name: req.authUser.full_name, email: req.authUser.email }
+      : { name: application.recruiter_name, email: application.recruiter_email }
+    const email = await sendCandidateLifecycleEmail({
+      to: application.candidate_email,
+      candidateName: application.candidate_name,
+      recruiterName: sender.name,
+      recruiterEmail: sender.email,
+      subject: `Interview scheduled: ${application.job_title}`,
+      message: [
+        `An interview for ${application.job_title} (${application.requirement_number}) has been scheduled.`,
+        `Type: ${interviewType.replace(/_/g, ' ')}`,
+        `Start: ${scheduledStart.replace('T', ' ')}`,
+        `End: ${scheduledEnd.replace('T', ' ')}`,
+        `Location or meeting link: ${locationOrLink || 'The recruiter will provide details.'}`,
+      ].join('\n'),
+    })
+    return res.status(201).json({
+      interviewId: result.insertId,
+      message: 'Interview scheduled.',
+      emailSent: email.sent,
+      emailWarning: email.warning,
+    })
   } catch (error) {
     await connection.rollback()
     return next(error)
@@ -500,8 +619,10 @@ export async function updateRecruiterInterviewStatus(req, res, next) {
     const scope = applicationScope(req)
     const [interviews] = await connection.execute(
       `SELECT i.status, a.candidate_id, c.user_id AS candidate_user_id,
+              c.email AS candidate_email, CONCAT_WS(' ', c.first_name, c.last_name) AS candidate_name,
               candidate_user.status AS candidate_user_status,
               r.requirement_id, r.requirement_number, r.job_title, agreement.customer_id,
+              owner.full_name AS recruiter_name, owner.email AS recruiter_email,
               EXISTS (
                 SELECT 1
                 FROM resume_shares rs
@@ -509,12 +630,12 @@ export async function updateRecruiterInterviewStatus(req, res, next) {
                 WHERE rs.application_id = a.application_id
                   AND cc.customer_id = agreement.customer_id
                   AND cc.status = 'ACTIVE'
-                  AND rs.status IN ('SHARED', 'VIEWED')
               ) AS is_shared
        FROM interviews i
        INNER JOIN applications a ON a.application_id = i.application_id
        INNER JOIN candidates c ON c.candidate_id = a.candidate_id
        LEFT JOIN users candidate_user ON candidate_user.user_id = c.user_id
+       LEFT JOIN users owner ON owner.user_id = a.recruiter_id
        INNER JOIN job_requirements r ON r.requirement_id = a.requirement_id
        INNER JOIN service_orders so ON so.service_order_id = r.service_order_id
        INNER JOIN agreements agreement ON agreement.agreement_id = so.agreement_id
@@ -550,7 +671,24 @@ export async function updateRecruiterInterviewStatus(req, res, next) {
       })
     }
     await connection.commit()
-    return res.json({ message: 'Interview outcome recorded.', status })
+    const interview = interviews[0]
+    const sender = req.authUser.role === 'RECRUITER'
+      ? { name: req.authUser.full_name, email: req.authUser.email }
+      : { name: interview.recruiter_name, email: interview.recruiter_email }
+    const email = await sendCandidateLifecycleEmail({
+      to: interview.candidate_email,
+      candidateName: interview.candidate_name,
+      recruiterName: sender.name,
+      recruiterEmail: sender.email,
+      subject: `Interview update: ${interview.job_title}`,
+      message: `The interview for ${interview.job_title} (${interview.requirement_number}) was marked ${status.replace(/_/g, ' ')}.`,
+    })
+    return res.json({
+      message: 'Interview outcome recorded.',
+      status,
+      emailSent: email.sent,
+      emailWarning: email.warning,
+    })
   } catch (error) {
     await connection.rollback()
     return next(error)
@@ -588,7 +726,7 @@ export async function searchCandidates(req, res, next) {
        ORDER BY rs.is_mandatory DESC, s.skill_name`,
       [requirementId],
     )
-    if (requiredSkills.length === 0) {
+    if (requiredSkills.length === 0 && requirement.job_profile_id) {
       ;[requiredSkills] = await pool.execute(
         `SELECT s.skill_id, s.skill_name, ps.is_mandatory
          FROM job_profile_skills ps
@@ -802,7 +940,7 @@ export async function getRecruiterCandidateDetails(req, res, next) {
     const [candidateRows] = await pool.execute(
       `SELECT candidate_id, candidate_code, first_name, last_name, email, mobile,
               current_city, current_state, total_experience_years, current_ctc,
-              expected_ctc, notice_period_days, profile_summary, status
+              expected_ctc, notice_period_days, profile_summary, status, source
        FROM candidates
        WHERE candidate_id = ? AND status IN ('NEW', 'ACTIVE')
        LIMIT 1`,
@@ -834,11 +972,14 @@ export async function getRecruiterCandidateDetails(req, res, next) {
         [candidateId],
       ),
       pool.execute(
-        `SELECT document_id, file_name, uploaded_at, file_size_bytes,
-                verification_status, malware_scan_status
-         FROM candidate_documents
-         WHERE candidate_id = ? AND document_type = 'RESUME' AND is_current = 1
-         ORDER BY uploaded_at DESC
+        `SELECT cd.document_id, cd.file_name, cd.uploaded_at, cd.file_size_bytes,
+                cd.verification_status, cd.malware_scan_status,
+                cd.uploaded_by, c.source AS candidate_source, uploader.role AS uploaded_by_role
+         FROM candidate_documents cd
+         INNER JOIN candidates c ON c.candidate_id = cd.candidate_id
+         LEFT JOIN users uploader ON uploader.user_id = cd.uploaded_by
+         WHERE cd.candidate_id = ? AND cd.document_type = 'RESUME' AND cd.is_current = 1
+         ORDER BY cd.uploaded_at DESC
          LIMIT 1`,
         [candidateId],
       ),
@@ -857,7 +998,7 @@ export async function getRecruiterCandidateDetails(req, res, next) {
          WHERE rs.requirement_id = ?`,
         [requirementId],
       )
-      if (requiredSkills.length === 0) {
+      if (requiredSkills.length === 0 && requirementRows[0].job_profile_id) {
         ;[requiredSkills] = await pool.execute(
           `SELECT s.skill_id, s.skill_name, ps.is_mandatory
            FROM job_profile_skills ps
@@ -901,8 +1042,7 @@ export async function getRecruiterCandidateDetails(req, res, next) {
       match,
       resume: document ? {
         ...document,
-        available: document.verification_status === 'VERIFIED'
-          && document.malware_scan_status === 'CLEAN',
+        available: isResumeDocumentShareable(document),
         download_url: `/api/recruiter/candidates/${candidateId}/resume?requirementId=${requirementId || ''}`,
       } : null,
     })
@@ -929,19 +1069,19 @@ export async function streamRecruiterCandidateResume(req, res, next) {
       if (!assigned[0]) throw httpError(403, 'This requirement is not assigned to you.')
     }
     const [documents] = await pool.execute(
-      `SELECT cd.file_path, cd.file_name
+      `SELECT cd.file_path, cd.file_name, cd.verification_status, cd.malware_scan_status,
+              c.source AS candidate_source, uploader.role AS uploaded_by_role
        FROM candidate_documents cd
        JOIN candidates c ON c.candidate_id = cd.candidate_id
+       LEFT JOIN users uploader ON uploader.user_id = cd.uploaded_by
        WHERE cd.candidate_id = ? AND cd.document_type = 'RESUME'
          AND cd.is_current = 1 AND c.status IN ('NEW', 'ACTIVE')
-         AND cd.verification_status = 'VERIFIED'
-         AND cd.malware_scan_status = 'CLEAN'
        ORDER BY cd.uploaded_at DESC
        LIMIT 1`,
       [candidateId],
     )
-    if (!documents[0]) {
-      throw httpError(409, 'This resume is not available until it is verified and security-cleared.')
+    if (!documents[0] || !isResumeDocumentShareable(documents[0])) {
+      throw httpError(409, 'This resume is not available for viewing or sharing.')
     }
     const fullPath = resolvePrivateStoragePath(documents[0].file_path)
     let fileStats
@@ -1050,7 +1190,7 @@ export async function submitCandidateForRequirement(req, res, next) {
     }
 
     const [reqRows] = await connection.execute(
-      `SELECT r.requirement_id, r.status, a.customer_id
+      `SELECT r.requirement_id, r.requirement_number, r.job_title, r.status, a.customer_id
        FROM job_requirements r
        INNER JOIN service_orders so ON so.service_order_id = r.service_order_id
        INNER JOIN agreements a ON a.agreement_id = so.agreement_id
@@ -1062,7 +1202,7 @@ export async function submitCandidateForRequirement(req, res, next) {
     if (reqRows[0].status !== 'OPEN') throw httpError(409, 'Only open requirements can receive candidate submissions.')
 
     const [candidates] = await connection.execute(
-      `SELECT candidate_id FROM candidates
+      `SELECT candidate_id, email, CONCAT_WS(' ', first_name, last_name) AS full_name FROM candidates
        WHERE candidate_id = ? AND status IN ('NEW', 'ACTIVE')
        FOR UPDATE`,
       [candidateId],
@@ -1105,11 +1245,23 @@ export async function submitCandidateForRequirement(req, res, next) {
     )
     await connection.commit()
 
+    const email = await sendCandidateLifecycleEmail({
+      to: candidates[0].email,
+      candidateName: candidates[0].full_name,
+      recruiterName: req.authUser.full_name,
+      recruiterEmail: req.authUser.email,
+      subject: `Candidate profile submitted: ${reqRows[0].requirement_number ?? 'requirement'}`,
+      message: `Your profile has been submitted for a role. ${share.shareId
+        ? 'The customer can now review your profile and resume.'
+        : 'Customer access is pending the required candidate consent or an available resume.'}`,
+    })
     return res.status(201).json({
       applicationId,
       message: share.shareId
          ? 'Candidate submitted and shared with the customer for 24 hours.'
          : `Candidate submitted. ${share.reason}`,
+      emailSent: email.sent,
+      emailWarning: email.warning,
     })
   } catch (error) {
     await connection.rollback()

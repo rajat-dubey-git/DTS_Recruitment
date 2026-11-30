@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { workspaceApi } from '../../api/workspace'
 import type { RequirementCreationOptions } from '../../api/workspace'
+import { useToast } from '../../context/ToastContext'
 
 type Props = {
   onClose: () => void
@@ -13,6 +14,8 @@ export default function AdminRequirementCreateDialog({ onClose, onSaved }: Props
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [selectedCustomerId, setSelectedCustomerId] = useState('')
+  const showToast = useToast()
 
   useEffect(() => {
     let active = true
@@ -21,26 +24,47 @@ export default function AdminRequirementCreateDialog({ onClose, onSaved }: Props
         if (active) setOptions(result)
       })
       .catch((loadError: unknown) => {
-        if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load requirement options.')
+        if (active) {
+          const message = loadError instanceof Error ? loadError.message : 'Unable to load requirement options.'
+          setError(message)
+          showToast(message, 'error')
+        }
       })
       .finally(() => {
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [])
+  }, [showToast])
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    const customer = options?.customers.find((item) => String(item.customer_id) === selectedCustomerId)
+    if (!customer) {
+      const message = 'Select a customer before adding the requirement.'
+      setError(message)
+      showToast(message, 'error')
+      return
+    }
+    if (!customer.has_eligible_service_order) {
+      const message = `${customer.company_name} has no eligible active service order. Create or activate an order before adding a requirement.`
+      setError(message)
+      showToast(message, 'error')
+      return
+    }
+    if (!event.currentTarget.reportValidity()) return
+
     setBusy(true)
     setError('')
-    const form = new FormData(event.currentTarget)
-    const values = Object.fromEntries(form.entries())
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries())
 
     try {
       await workspaceApi.createRequirement(values)
+      showToast('Requirement created successfully.', 'success')
       onSaved()
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Unable to create the requirement.')
+      const message = saveError instanceof Error ? saveError.message : 'Unable to create the requirement.'
+      setError(message)
+      showToast(message, 'error')
     } finally {
       setBusy(false)
     }
@@ -52,35 +76,30 @@ export default function AdminRequirementCreateDialog({ onClose, onSaved }: Props
         <div className="customer-modal-heading">
           <div>
             <h2 id="admin-requirement-title">Add customer requirement</h2>
-            <p>Requirements start as pending approval. Enter a custom title and skills, then select a job profile category and approved service order.</p>
+            <p>Create a customer-specific requirement with custom criteria. It opens immediately and can be assigned to a recruiter.</p>
           </div>
           <button type="button" className="customer-modal-close" onClick={onClose} aria-label="Close">×</button>
         </div>
-        {loading && <p className="database-read-only">Loading active profiles and approved service orders…</p>}
+        {loading && <p className="database-read-only">Loading customers…</p>}
         {!loading && options && (
-          <form onSubmit={(event) => void submit(event)}>
+          <form noValidate onSubmit={(event) => void submit(event)}>
             <label>
-              Requirement number *
-              <input name="requirementNumber" maxLength={50} required />
-            </label>
-            <label>
-              Customer service order *
-              <select name="serviceOrderId" required defaultValue="">
-                <option value="">Select a service order…</option>
-                {options.serviceOrders.map((order) => (
-                  <option key={order.service_order_id} value={order.service_order_id}>
-                    {order.company_name} — {order.order_number}: {order.title} ({order.agreement_number})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Job profile category *
-              <select name="jobProfileId" required defaultValue="">
-                <option value="">Select a job profile…</option>
-                {options.jobProfiles.map((profile) => (
-                  <option key={profile.job_profile_id} value={profile.job_profile_id}>
-                    {profile.profile_code} — {profile.profile_name}
+              Customer *
+              <select
+                name="customerId"
+                value={selectedCustomerId}
+                onChange={(event) => {
+                  setSelectedCustomerId(event.target.value)
+                  setError('')
+                }}
+              >
+                <option value="">Select a customer…</option>
+                {options.customers.map((customer) => (
+                  <option
+                    key={customer.customer_id}
+                    value={customer.customer_id}
+                  >
+                    {customer.company_name}{customer.has_eligible_service_order ? '' : ' — no eligible active service order'}
                   </option>
                 ))}
               </select>
@@ -124,12 +143,19 @@ export default function AdminRequirementCreateDialog({ onClose, onSaved }: Props
               <label>Hours per week<input name="hoursPerWeek" type="number" min={0.01} max={168} step={0.01} /></label>
             </div>
             <label>Target joining date<input name="targetJoinDate" type="date" /></label>
-            {options.jobProfiles.length === 0 && <p className="customer-form-error">Create and activate a job profile before adding a requirement.</p>}
-            {options.serviceOrders.length === 0 && <p className="customer-form-error">An approved or in-progress service order is required.</p>}
+            {options.customers.length === 0 ? (
+              <p className="customer-form-error">No active customers are available.</p>
+            ) : (
+              <p className="text-xs text-slate-500">If the selected customer has no eligible active service order, you will be notified before creation.</p>
+            )}
             {error && <div className="customer-form-error" role="alert">{error}</div>}
             <div className="customer-modal-actions">
               <button type="button" className="btn btn-outline" onClick={onClose}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={busy || options.jobProfiles.length === 0 || options.serviceOrders.length === 0}>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy}
+              >
                 {busy ? 'Saving…' : 'Add requirement'}
               </button>
             </div>

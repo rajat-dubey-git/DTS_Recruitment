@@ -158,14 +158,15 @@ Admin endpoints (all require an active ADMIN session):
 - `POST /api/auth/invitations/accept` (public, rate-limited, one-time token)
 - `GET /api/public/requirement-intakes/:token` and `POST` (public, rate-limited, expiring one-time form)
 
-Allowlisted create endpoints are available for customers, skills, service types, job profiles, agreements, rate cards and service orders. Admins can create requirements only against an approved/in-progress service order and active job profile; they start at `PENDING_APPROVAL`. Primary record lists across the admin, customer, recruiter and candidate workspaces show at most 10 records per page. List endpoints accept `limit`, `offset` and `search`. Responses contain only fields needed by these modules. Arbitrary database-table read/write endpoints were removed.
+Allowlisted create endpoints are available for customers, skills, service types, job profiles, agreements, rate cards and service orders. Admins can create requirements against approved/in-progress service orders; requirements open immediately and are available to recruiters after assignment. Customer agreement requests may add job profiles to the shared catalog. Primary record lists across the admin, customer, recruiter and candidate workspaces show at most 10 records per page. List endpoints accept `limit`, `offset` and `search`. Responses contain only fields needed by these modules. Arbitrary database-table read/write endpoints were removed.
 
 Recruiter endpoints (require an active RECRUITER or ADMIN session):
 
 - `GET /api/recruiter/requirements`
 - `GET /api/recruiter/requirements/:requirementId/submissions`
 - `GET /api/recruiter/candidates?requirementId=...` and `GET /api/recruiter/candidates/:candidateId?requirementId=...` (require an assigned requirement for recruiters)
-- `GET /api/recruiter/candidates/:candidateId/resume` (requires an authorized assignment and a verified, clean resume)
+- `GET /api/recruiter/candidates/:candidateId/resume` (requires an authorized assignment; recruiter-added resumes may be pending scan status)
+- `POST /api/recruiter/candidates/bulk` (up to 10 candidate profiles and PDF resumes per request)
 - `POST /api/recruiter/submissions` (requires explicit candidate-consent confirmation)
 - `GET /api/recruiter/applications`
 - `PATCH /api/recruiter/applications/:applicationId/status`
@@ -205,7 +206,7 @@ Admin candidate review endpoints (require an active ADMIN session):
 
 Creating a CANDIDATE invitation through `POST /api/admin/users/invitations` also creates or links the corresponding `candidates` record inside the same database transaction. Candidate invitations require a valid mobile number. Existing candidate accounts and legacy profiles are reconciled by the backend using the existing unique email and `user_id` relationships; no schema change is required. If a legacy candidate account has no profile and no valid mobile number, update the account's mobile number from **Admin → Users** before the candidate retries dashboard access.
 
-Candidate resume files are stored under the configured private storage root. Generated invoice PDFs are saved under its `invoice` directory before they are downloaded. Uploads remain pending until an administrator attests to external verification and malware scanning; the application does not scan uploaded files. Recruiters and customers can only access documents after verification/clean status and the required candidate consent/share checks.
+Candidate resume files are stored under the configured private storage root. Generated invoice PDFs are saved under its `invoice` directory before they are downloaded. Candidate portal uploads remain pending until an administrator attests to external verification and malware scanning. Recruiter-added resumes can be shared after explicit candidate consent without admin review; they remain marked pending and are not malware-scanned by the application. Customers see a warning before opening those resumes. Upload only files that are trusted and authorized to share.
 
 Run `npm test` for the focused candidate-account-linking tests, `npm run check` for backend syntax validation, and `npm run build` at the repository root for the frontend type-check/build.
 

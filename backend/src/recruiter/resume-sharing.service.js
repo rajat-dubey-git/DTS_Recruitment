@@ -4,6 +4,16 @@ function httpError(statusCode, message) {
   return Object.assign(new Error(message), { statusCode })
 }
 
+export function isResumeDocumentShareable(document) {
+  if (document.verification_status === 'VERIFIED' && document.malware_scan_status === 'CLEAN') {
+    return true
+  }
+  return document.candidate_source === 'RECRUITER_ADDED'
+    && document.uploaded_by_role === 'RECRUITER'
+    && document.verification_status === 'PENDING'
+    && document.malware_scan_status === 'PENDING'
+}
+
 export async function createCustomerResumeShare(connection, applicationId, sharedByUserId) {
   const [applications] = await connection.execute(
     `SELECT a.application_id, a.requirement_id, a.candidate_id, a.recruiter_id,
@@ -61,15 +71,17 @@ export async function createCustomerResumeShare(connection, applicationId, share
   }
 
   const [documents] = await connection.execute(
-    `SELECT document_id
-     FROM candidate_documents
-     WHERE candidate_id = ? AND document_type = 'RESUME' AND is_current = 1
-       AND verification_status = 'VERIFIED' AND malware_scan_status = 'CLEAN'
-     ORDER BY uploaded_at DESC
+    `SELECT cd.document_id, cd.verification_status, cd.malware_scan_status,
+            c.source AS candidate_source, uploader.role AS uploaded_by_role
+     FROM candidate_documents cd
+     INNER JOIN candidates c ON c.candidate_id = cd.candidate_id
+     LEFT JOIN users uploader ON uploader.user_id = cd.uploaded_by
+     WHERE cd.candidate_id = ? AND cd.document_type = 'RESUME' AND cd.is_current = 1
+     ORDER BY cd.uploaded_at DESC
      LIMIT 1`,
     [application.candidate_id],
   )
-  if (!documents[0]) {
+  if (!documents[0] || !isResumeDocumentShareable(documents[0])) {
     return {
       shareId: null,
       reason: 'Sharing is pending administrator verification and a clean security scan of the current resume.',
@@ -92,7 +104,7 @@ export async function createCustomerResumeShare(connection, applicationId, share
   await notifyActiveCustomerContacts(connection, Number(application.customer_id), {
     type: 'CANDIDATE_SHARED',
     title: 'Candidate profile shared',
-    message: 'A candidate profile and verified resume are available for your organization to review.',
+    message: 'A candidate profile and resume are available for your organization to review.',
     targetUrl: '/app/candidates',
   })
 

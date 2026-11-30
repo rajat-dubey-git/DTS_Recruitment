@@ -6,10 +6,10 @@ import {
   Share2,
   Clock,
   Eye,
-  CheckCircle,
   AlertCircle,
   Users,
   FileText,
+  Upload,
 } from 'lucide-react'
 import {
   Candidate,
@@ -25,7 +25,9 @@ import {
 } from '../api/recruitment'
 import { DocumentPreviewModal } from '../components/DocumentPreviewModal'
 import RecruiterCandidateDetailsModal from '../components/RecruiterCandidateDetailsModal'
+import DirectRequirementResumeUploadDialog from '../components/DirectRequirementResumeUploadDialog'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
+import { useToast } from '../context/ToastContext'
 
 export default function RecruiterWorkspacePage() {
   const [requirements, setRequirements] = useState<RecruiterRequirement[]>([])
@@ -33,6 +35,7 @@ export default function RecruiterWorkspacePage() {
   const [submissions, setSubmissions] = useState<RequirementSubmission[]>([])
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [activeTab, setActiveTab] = useState<'submissions' | 'search'>('submissions')
+  const [showDirectUpload, setShowDirectUpload] = useState(false)
 
   // Search filters
   const [searchQuery, setSearchQuery] = useState('')
@@ -42,7 +45,7 @@ export default function RecruiterWorkspacePage() {
   const [consentConfirmed, setConsentConfirmed] = useState(false)
 
   const [loading, setLoading] = useState(false)
-  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const showToast = useToast()
 
   // Document modal preview
   const [previewShareId, setPreviewShareId] = useState<number | null>(null)
@@ -83,7 +86,7 @@ export default function RecruiterWorkspacePage() {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to load requirements'
-      setStatusMessage({ type: 'error', text: msg })
+      showToast(msg, 'error')
     } finally {
       setLoading(false)
     }
@@ -95,7 +98,7 @@ export default function RecruiterWorkspacePage() {
       setSubmissions(data.submissions)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to load submissions'
-      setStatusMessage({ type: 'error', text: msg })
+      showToast(msg, 'error')
     }
   }
 
@@ -112,7 +115,7 @@ export default function RecruiterWorkspacePage() {
       setCandidates(data.candidates)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Candidate search failed'
-      setStatusMessage({ type: 'error', text: msg })
+      showToast(msg, 'error')
     } finally {
       setLoading(false)
     }
@@ -121,11 +124,11 @@ export default function RecruiterWorkspacePage() {
   async function handleCandidateSubmit(candidateId: number) {
     if (!selectedReq) return
     if (selectedReq.status !== 'OPEN') {
-      setStatusMessage({ type: 'error', text: 'Only open requirements can receive candidate submissions.' })
+      showToast('Only open requirements can receive candidate submissions.', 'error')
       return
     }
     if (!consentConfirmed) {
-      setStatusMessage({ type: 'error', text: 'Confirm candidate consent before submitting this profile.' })
+      showToast('Confirm candidate consent before submitting this profile.', 'error')
       return
     }
     try {
@@ -135,13 +138,13 @@ export default function RecruiterWorkspacePage() {
         requirementId: selectedReq.requirement_id,
         consentConfirmed: true,
       })
-      setStatusMessage({ type: 'success', text: res.message })
+      showToast(res.message)
       setConsentConfirmed(false)
       await loadSubmissions(selectedReq.requirement_id)
       setActiveTab('submissions')
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Submission failed'
-      setStatusMessage({ type: 'error', text: msg })
+      showToast(msg, 'error')
     } finally {
       setLoading(false)
     }
@@ -152,11 +155,11 @@ export default function RecruiterWorkspacePage() {
     try {
       setLoading(true)
       const res = await createResumeShare(applicationId)
-      setStatusMessage({ type: 'success', text: res.message })
+      showToast(res.message)
       await loadSubmissions(selectedReq.requirement_id)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to generate 24-hr share'
-      setStatusMessage({ type: 'error', text: msg })
+      showToast(msg, 'error')
     } finally {
       setLoading(false)
     }
@@ -179,22 +182,6 @@ export default function RecruiterWorkspacePage() {
           </span>
         </div>
       </div>
-
-      {statusMessage && (
-        <div
-          className={`p-4 rounded-lg flex items-center justify-between text-sm ${
-            statusMessage.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {statusMessage.type === 'success' ? <CheckCircle className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-            <span>{statusMessage.text}</span>
-          </div>
-          <button onClick={() => setStatusMessage(null)} className="text-xs font-bold uppercase hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Main Grid: Left = Requirements List, Right = Details / Sourcing */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -280,6 +267,15 @@ export default function RecruiterWorkspacePage() {
                     Find Candidates
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDirectUpload(true)}
+                  disabled={selectedReq.status !== 'OPEN'}
+                  title={selectedReq.status !== 'OPEN' ? 'This requirement must be open to receive resumes.' : undefined}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Upload className="h-3.5 w-3.5" /> Upload resume
+                </button>
               </div>
 
               <section className="border-b border-slate-200 p-5">
@@ -360,6 +356,12 @@ export default function RecruiterWorkspacePage() {
                                   <Clock className="w-3 h-3 text-emerald-600" />
                                   Active 24h Share
                                 </span>
+                                {sub.resume_verification_status === 'PENDING'
+                                  && sub.resume_malware_scan_status === 'PENDING'
+                                  && sub.candidate_source === 'RECRUITER_ADDED'
+                                  && sub.resume_uploaded_by_role === 'RECRUITER' && (
+                                    <span className="text-[11px] text-amber-700">Not malware-scanned by the platform</span>
+                                  )}
                               </div>
                             ) : (
                               <div className="flex items-center gap-2">
@@ -369,7 +371,11 @@ export default function RecruiterWorkspacePage() {
                                     Expired
                                   </span>
                                 )}
-                                {sub.resume_verification_status === 'VERIFIED' && sub.resume_malware_scan_status === 'CLEAN' ? (
+                                {(sub.resume_verification_status === 'VERIFIED' && sub.resume_malware_scan_status === 'CLEAN')
+                                  || (sub.resume_verification_status === 'PENDING'
+                                    && sub.resume_malware_scan_status === 'PENDING'
+                                    && sub.candidate_source === 'RECRUITER_ADDED'
+                                    && sub.resume_uploaded_by_role === 'RECRUITER') ? (
                                   <button
                                     onClick={() => handleGenerateShare(sub.application_id)}
                                     disabled={loading}
@@ -544,6 +550,19 @@ export default function RecruiterWorkspacePage() {
         requirementId={selectedReq?.requirement_id ?? null}
         onClose={() => setDetailCandidateId(null)}
       />
+      {showDirectUpload && selectedReq && (
+        <DirectRequirementResumeUploadDialog
+          requirementId={selectedReq.requirement_id}
+          jobTitle={selectedReq.job_title}
+          onClose={() => setShowDirectUpload(false)}
+          onSaved={(message) => {
+            setShowDirectUpload(false)
+            showToast(message)
+            setActiveTab('submissions')
+            void loadSubmissions(selectedReq.requirement_id)
+          }}
+        />
+      )}
     </div>
   )
 }

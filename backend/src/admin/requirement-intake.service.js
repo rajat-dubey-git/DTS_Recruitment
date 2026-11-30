@@ -427,12 +427,6 @@ export async function getRequirementConversionOptions(intakeId, adminUserId) {
   }
   await ensureServiceOrdersForActiveAgreements(adminUserId, Number(intake.customer_id))
 
-  const [jobProfiles] = await pool.execute(
-    `SELECT job_profile_id, profile_code, profile_name
-     FROM job_profiles
-     WHERE status = 'ACTIVE'
-     ORDER BY profile_name, job_profile_id`,
-  )
   const [serviceOrders] = await pool.execute(
     `SELECT so.service_order_id, so.order_number, so.title, a.agreement_number
      FROM service_orders so
@@ -469,18 +463,15 @@ export async function getRequirementConversionOptions(intakeId, adminUserId) {
       hoursPerWeek: intake.hours_per_week,
       targetJoinDate: intake.target_join_date,
     },
-    jobProfiles,
     serviceOrders,
   }
 }
 
 export async function convertRequirementIntake(intakeId, input, reviewedBy) {
   const serviceOrderId = Number(input?.serviceOrderId)
-  const jobProfileId = Number(input?.jobProfileId)
   if (!Number.isSafeInteger(intakeId) || intakeId < 1 ||
-      !Number.isSafeInteger(serviceOrderId) || serviceOrderId < 1 ||
-      !Number.isSafeInteger(jobProfileId) || jobProfileId < 1) {
-    throw httpError('Select a valid job profile and service order.', 400)
+      !Number.isSafeInteger(serviceOrderId) || serviceOrderId < 1) {
+    throw httpError('Select a valid service order.', 400)
   }
 
   const connection = await pool.getConnection()
@@ -535,29 +526,17 @@ export async function convertRequirementIntake(intakeId, input, reviewedBy) {
       throw httpError('Select an approved or in-progress service order belonging to this customer.', 409)
     }
 
-    const [profiles] = await connection.execute(
-      `SELECT job_profile_id
-       FROM job_profiles
-       WHERE job_profile_id = ? AND status = 'ACTIVE'
-       LIMIT 1`,
-      [jobProfileId],
-    )
-    if (!profiles[0]) {
-      throw httpError('Select an active job profile.', 409)
-    }
-
     const requirementNumber = `REQ-EXT-${intakeId}`
     const [result] = await connection.execute(
       `INSERT INTO job_requirements
         (requirement_number, service_order_id, job_profile_id, raised_by_user_id,
          job_title, job_description, headcount, work_mode, work_location,
          experience_min_years, experience_max_years, salary_min, salary_max,
-         employment_schedule, hours_per_week, target_join_date, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL')`,
+         employment_schedule, hours_per_week, target_join_date, status, published_at)
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', CURRENT_TIMESTAMP)`,
       [
         requirementNumber,
         serviceOrderId,
-        jobProfileId,
         intake.contact_user_id,
         jobTitle,
         intake.job_description,
@@ -585,14 +564,14 @@ export async function convertRequirementIntake(intakeId, input, reviewedBy) {
     await notifyActiveCustomerContacts(connection, Number(intake.customer_id), {
       type: 'CUSTOMER_REQUIREMENT_CONVERTED',
       title: `Requirement received: ${requirementNumber}`,
-      message: 'Your request was converted and is awaiting internal approval.',
+      message: 'Your hiring requirement is open and available to the assigned recruiter.',
       targetUrl: '/app/my-requirements',
     })
     await connection.commit()
     return {
       requirementId: Number(result.insertId),
       requirementNumber,
-      message: 'Customer request converted to a requirement pending internal approval.',
+      message: 'Customer request converted to an open requirement for the assigned recruiter.',
     }
   } catch (error) {
     await connection.rollback()

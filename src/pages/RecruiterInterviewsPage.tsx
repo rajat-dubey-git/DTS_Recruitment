@@ -47,10 +47,16 @@ export default function RecruiterInterviewsPage() {
       ])
       setInterviews(interviewResult.interviews)
       const eligibleApplications = applicationResult.applications.filter(
-        (application) => !['SELECTED', 'REJECTED', 'WITHDRAWN'].includes(application.status),
+        (application) => ['SCREENING', 'INTERVIEW'].includes(application.status)
+          && application.customer_decision === 'SCREENING_PASSED'
+          && application.latest_interview_status !== 'SCHEDULED',
       )
       setApplications(eligibleApplications)
-      setApplicationId((current) => current || String(eligibleApplications[0]?.application_id ?? ''))
+      setApplicationId((current) => (
+        eligibleApplications.some((application) => String(application.application_id) === current)
+          ? current
+          : String(eligibleApplications[0]?.application_id ?? '')
+      ))
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load interview information.')
     } finally {
@@ -79,7 +85,7 @@ export default function RecruiterInterviewsPage() {
         scheduledEnd,
         locationOrLink,
       })
-      setMessage(result.message)
+      setMessage(result.emailWarning ? `${result.message} ${result.emailWarning}` : `${result.message} Candidate emailed.`)
       setScheduledStart(localDateTimeAfter(1))
       setScheduledEnd(localDateTimeAfter(2))
       setLocationOrLink('')
@@ -99,7 +105,7 @@ export default function RecruiterInterviewsPage() {
     setMessage('')
     try {
       const result = await updateRecruiterInterviewStatus(interviewId, status)
-      setMessage(result.message)
+      setMessage(result.emailWarning ? `${result.message} ${result.emailWarning}` : `${result.message} Candidate emailed.`)
       setNextStatus((current) => {
         const next = { ...current }
         delete next[interviewId]
@@ -131,7 +137,7 @@ export default function RecruiterInterviewsPage() {
         <h3>Schedule an interview</h3>
         <form onSubmit={(event) => void schedule(event)}>
           <label className="form-field">
-            <span>Application</span>
+            <span>Candidate who passed screening</span>
             <select value={applicationId} onChange={(event) => setApplicationId(event.target.value)} required>
               <option value="">Select an application</option>
               {applications.map((application) => (
@@ -141,6 +147,11 @@ export default function RecruiterInterviewsPage() {
               ))}
             </select>
           </label>
+          {!loading && applications.length === 0 && (
+            <p className="text-sm text-slate-500">
+              Candidates appear here after the customer passes them through screening and no interview is currently scheduled.
+            </p>
+          )}
           <div className="customer-filters" style={{ flexWrap: 'wrap' }}>
             <label className="form-field" style={{ flex: '1 1 160px' }}>
               <span>Interview type</span>

@@ -152,9 +152,9 @@ export const candidateApi = {
     body: JSON.stringify(experience),
   }),
 
-  updateSkills: (skillIds: number[]) => request<{ message: string }>('/skills', {
+  updateSkills: (skillIds: number[], skillNames: string[] = []) => request<{ message: string }>('/skills', {
     method: 'PUT',
-    body: JSON.stringify({ skillIds }),
+    body: JSON.stringify({ skillIds, skillNames }),
   }),
 
   requirements: (search = '', location = '') => {

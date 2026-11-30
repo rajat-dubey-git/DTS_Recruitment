@@ -74,7 +74,7 @@ export async function submitCandidateToRequirement(payload: {
   candidateId: number
   requirementId: number
   consentConfirmed: boolean
-}): Promise<{ applicationId: number; message: string }> {
+}): Promise<{ applicationId: number; message: string; emailSent?: boolean; emailWarning?: string }> {
   const res = await fetch(`${API_BASE}/recruiter/submissions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -98,7 +98,7 @@ export async function updateRecruiterApplicationStatus(
   applicationId: number,
   status: string,
   reason?: string,
-): Promise<{ message: string; status: string }> {
+): Promise<{ message: string; status: string; emailSent?: boolean; emailWarning?: string }> {
   const res = await fetch(`${API_BASE}/recruiter/applications/${applicationId}/status`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -122,7 +122,7 @@ export async function scheduleRecruiterInterview(payload: {
   scheduledStart: string
   scheduledEnd: string
   locationOrLink: string
-}): Promise<{ interviewId: number; message: string }> {
+}): Promise<{ interviewId: number; message: string; emailSent?: boolean; emailWarning?: string }> {
   const res = await fetch(`${API_BASE}/recruiter/interviews`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -135,7 +135,7 @@ export async function scheduleRecruiterInterview(payload: {
 export async function updateRecruiterInterviewStatus(
   interviewId: number,
   status: 'COMPLETED' | 'CANCELLED' | 'NO_SHOW',
-): Promise<{ message: string; status: string }> {
+): Promise<{ message: string; status: string; emailSent?: boolean; emailWarning?: string }> {
   const res = await fetch(`${API_BASE}/recruiter/interviews/${interviewId}/status`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -165,9 +165,9 @@ export async function fetchCustomerSharedCandidates(): Promise<{ candidates: Cus
 
 export async function submitCandidateDecision(
   shareId: number,
-  decision: 'SHORTLIST' | 'REJECT' | 'HOLD',
+  decision: 'SCREENING_PASSED' | 'SCREENING_REJECTED' | 'SHORTLIST' | 'REJECT' | 'HOLD',
   notes?: string
-): Promise<{ message: string; decision: string }> {
+): Promise<{ message: string; decision: string; emailSent?: boolean; emailWarning?: string }> {
   const res = await fetch(`${API_BASE}/customer/candidates/${shareId}/decision`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

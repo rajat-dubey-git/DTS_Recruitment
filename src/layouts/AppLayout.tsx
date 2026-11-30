@@ -13,6 +13,7 @@ import { useAuth } from '../context/AuthContext'
 import { navByRole } from '../data/navigation'
 import { notificationsApi } from '../api/notifications'
 import type { NotificationItem } from '../api/notifications'
+import { ToastProvider } from '../context/ToastContext'
 
 function notificationDate(value: string) {
   const date = new Date(value)
@@ -272,9 +273,11 @@ export default function AppLayout() {
 
         {logoutError && <div className="form-error" role="alert">{logoutError}</div>}
 
-        <section className="page-content">
-          <Outlet />
-        </section>
+        <ToastProvider>
+          <section className="page-content">
+            <Outlet />
+          </section>
+        </ToastProvider>
 
       </main>
     </div>

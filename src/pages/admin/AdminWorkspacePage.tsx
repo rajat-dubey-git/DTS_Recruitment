@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Edit2, FileText, Filter, Mail, Plus, Search, Trash2, UserRoundPlus, X } from 'lucide-react'
+import { Edit2, FileText, Filter, Mail, Plus, Search, Trash2, UserRoundPlus } from 'lucide-react'
 import { workspaceApi } from '../../api/workspace'
 import type {
   AdminModule,
@@ -17,6 +17,7 @@ import WorkspaceCreateDialog from './WorkspaceCreateDialog'
 import WorkspaceEditDialog from './WorkspaceEditDialog'
 import AgreementSampleTemplateModal from '../../components/AgreementSampleTemplateModal'
 import PaginationControls from '../../components/PaginationControls'
+import { useToast } from '../../context/ToastContext'
 
 const PAGE_SIZE = 10
 const CUSTOMER_OPTION_PAGE_SIZE = 100
@@ -254,8 +255,9 @@ export default function AdminWorkspacePage() {
   const [loading, setLoading] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const showToast = useToast()
   const [deletingUserId, setDeletingUserId] = useState<number | null>(null)
+  const [userToDelete, setUserToDelete] = useState<{ id: number; name: string } | null>(null)
   const [inviteRole, setInviteRole] = useState<InvitationRole | null>(null)
   const [inviteCustomer, setInviteCustomer] = useState<{ id: number; name: string } | null>(null)
   const [customerOptions, setCustomerOptions] = useState<CustomerOption[]>([])
@@ -284,26 +286,28 @@ export default function AdminWorkspacePage() {
   const [customerRequestsLoading, setCustomerRequestsLoading] = useState(false)
   const [customerRequestsError, setCustomerRequestsError] = useState('')
 
-  const deleteUser = async (row: WorkspaceRecord) => {
+  const requestUserDeletion = (row: WorkspaceRecord) => {
     const userId = Number(row.user_id)
     if (!Number.isSafeInteger(userId) || userId < 1) {
-      setError('This user record has an invalid ID.')
+      showToast('This user record has an invalid ID.', 'error')
       return
     }
     const name = String(row.full_name ?? row.email ?? 'this user')
-    if (!window.confirm(
-      `Permanently delete the account for ${name}? Related business history will be retained, but login access and account-only records will be removed.`,
-    )) return
+    setUserToDelete({ id: userId, name })
+  }
 
+  const deleteUser = async () => {
+    if (!userToDelete) return
+    const userId = userToDelete.id
     setDeletingUserId(userId)
     setError('')
-    setNotice('')
     try {
       const result = await workspaceApi.deleteUserAccount(userId)
-      setNotice(result.message)
+      showToast(result.message)
+      setUserToDelete(null)
       setReloadKey((value) => value + 1)
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete this user account.')
+      showToast(deleteError instanceof Error ? deleteError.message : 'Unable to delete this user account.', 'error')
     } finally {
       setDeletingUserId(null)
     }
@@ -594,8 +598,6 @@ export default function AdminWorkspacePage() {
         </div>
 
         {error && <div className="form-error" role="alert">{error}</div>}
-        {notice && <div className="database-read-only" role="status">{notice}</div>}
-
         {selectedModule === 'requirements' && (
           <section className="panel customer-table-panel">
             <div className="customer-toolbar">
@@ -696,6 +698,8 @@ export default function AdminWorkspacePage() {
                               top: '1.5rem',
                               left: 0,
                               minWidth: '180px',
+                              maxHeight: '280px',
+                              overflowY: 'auto',
                               padding: '0.65rem',
                               background: 'white',
                               border: '1px solid #dbe3ef',
@@ -703,31 +707,10 @@ export default function AdminWorkspacePage() {
                               boxShadow: '0 8px 24px #0f172a20',
                             }}
                           >
-                            <select
-                              aria-label={`Select ${column.label}`}
-                              value={columnFilters[column.enumFilterKey] ?? ''}
-                              onChange={(event) => {
-                                const value = event.target.value
-                                setColumnFilters((current) => {
-                                  const next = { ...current }
-                                  if (value) next[column.enumFilterKey!] = value
-                                  else delete next[column.enumFilterKey!]
-                                  return next
-                                })
-                                setOffset(0)
-                              }}
-                              style={{ width: '100%', padding: '0.4rem', border: '1px solid #dbe3ef', borderRadius: '5px' }}
-                            >
-                              <option value="" disabled>Select a value</option>
-                              {(filterOptions[column.enumFilterKey] ?? []).map((value) => (
-                                <option key={String(value)} value={String(value)}>{display(value)}</option>
-                              ))}
-                            </select>
-                            {columnFilters[column.enumFilterKey] && (
+                            <div style={{ display: 'grid', gap: '0.25rem' }}>
                               <button
                                 type="button"
-                                className="btn btn-outline"
-                                style={{ marginTop: '0.5rem', padding: '0.25rem 0.5rem', fontSize: '0.75rem' }}
+                                aria-pressed={!columnFilters[column.enumFilterKey]}
                                 onClick={() => {
                                   setColumnFilters((current) => {
                                     const next = { ...current }
@@ -737,10 +720,55 @@ export default function AdminWorkspacePage() {
                                   setOffset(0)
                                   setOpenFilter(null)
                                 }}
+                                style={{
+                                  width: '100%',
+                                  padding: '0.4rem 0.5rem',
+                                  border: '0',
+                                  borderRadius: '5px',
+                                  background: !columnFilters[column.enumFilterKey] ? '#eff6ff' : 'transparent',
+                                  color: '#334155',
+                                  textAlign: 'left',
+                                  cursor: 'pointer',
+                                }}
                               >
-                                <X size={12} /> Clear filter
+                                All values
                               </button>
-                            )}
+                              {(filterOptions[column.enumFilterKey] ?? []).map((value) => {
+                                const valueString = String(value)
+                                const selected = columnFilters[column.enumFilterKey!] === valueString
+                                return (
+                                  <button
+                                    key={valueString}
+                                    type="button"
+                                    aria-pressed={selected}
+                                    onClick={() => {
+                                      setColumnFilters((current) => {
+                                        const next = { ...current }
+                                        next[column.enumFilterKey!] = valueString
+                                        return next
+                                      })
+                                      setOffset(0)
+                                      setOpenFilter(null)
+                                    }}
+                                    style={{
+                                      width: '100%',
+                                      padding: '0.4rem 0.5rem',
+                                      border: '0',
+                                      borderRadius: '5px',
+                                      background: selected ? '#eff6ff' : 'transparent',
+                                      color: selected ? '#1d4ed8' : '#334155',
+                                      textAlign: 'left',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    {display(value)}
+                                  </button>
+                                )
+                              })}
+                              {(filterOptions[column.enumFilterKey] ?? []).length === 0 && (
+                                <span className="text-xs text-slate-500">No values available</span>
+                              )}
+                            </div>
                           </div>
                         )}
                       </span>
@@ -869,7 +897,7 @@ export default function AdminWorkspacePage() {
                           className="btn btn-outline"
                           style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}
                           disabled={deletingUserId === Number(row.user_id)}
-                          onClick={() => void deleteUser(row)}
+                          onClick={() => requestUserDeletion(row)}
                         >
                           <Trash2 size={13} /> {deletingUserId === Number(row.user_id) ? 'Deleting…' : 'Delete user'}
                         </button>
@@ -1171,6 +1199,47 @@ export default function AdminWorkspacePage() {
                 onClick={() => void saveRequirementAssignment()}
               >
                 {assignmentBusy ? 'Saving…' : 'Save assignment'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {userToDelete && (
+        <div className="customer-modal-overlay admin-delete-overlay">
+          <div
+            className="customer-modal admin-delete-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-user-title"
+            aria-describedby="delete-user-description"
+          >
+            <div className="admin-delete-icon"><Trash2 size={21} /></div>
+            <div className="customer-modal-heading">
+              <div>
+                <h2 id="delete-user-title">Delete user account?</h2>
+                <p id="delete-user-description">
+                  Permanently delete access for <strong>{userToDelete.name}</strong>? Related business history will be retained, but login access and account-only records will be removed.
+                </p>
+              </div>
+            </div>
+            <div className="customer-modal-actions">
+              <button
+                type="button"
+                className="btn btn-outline"
+                autoFocus
+                disabled={deletingUserId !== null}
+                onClick={() => setUserToDelete(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn admin-delete-confirm-button"
+                disabled={deletingUserId !== null}
+                onClick={() => void deleteUser()}
+              >
+                <Trash2 size={15} /> {deletingUserId === userToDelete.id ? 'Deleting…' : 'Delete user'}
               </button>
             </div>
           </div>

@@ -117,8 +117,10 @@ export interface RequirementSubmission {
   total_experience_years: number | string | null
   current_location: string | null
   primary_skills: string | null
+  candidate_source: string
   resume_verification_status: string | null
   resume_malware_scan_status: string | null
+  resume_uploaded_by_role: string | null
   share_id: number | null
   access_expires_at: string | null
   share_status: string | null
@@ -140,6 +142,9 @@ export interface RecruiterApplication {
   job_title: string
   company_name: string
   recruiter_name: string | null
+  customer_decision: 'SCREENING_PASSED' | 'SCREENING_REJECTED' | 'SHORTLIST' | 'REJECT' | 'HOLD' | null
+  customer_decision_notes: string | null
+  latest_interview_status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW' | 'RESCHEDULED' | null
 }
 
 export interface RecruiterInterview {
@@ -165,10 +170,13 @@ export interface CustomerSharedCandidate {
   application_id: number
   candidate_id: number
   requirement_id: number
+  application_status: string
   access_expires_at: string | null
   share_status: 'SHARED' | 'VIEWED' | 'EXPIRED' | 'REVOKED'
-  customer_decision: 'SHORTLIST' | 'REJECT' | 'HOLD' | null
+  latest_interview_status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW' | 'RESCHEDULED' | null
+  customer_decision: 'SCREENING_PASSED' | 'SCREENING_REJECTED' | 'SHORTLIST' | 'REJECT' | 'HOLD' | null
   decision_notes: string | null
+  decision_is_final: number
   is_accessible: number
   minutes_remaining: number
   requirement_code: string
@@ -179,5 +187,7 @@ export interface CustomerSharedCandidate {
   primary_skills: string | null
   expected_ctc: number | string | null
   notice_period_days: number | null
+  resume_verification_status: string
+  resume_malware_scan_status: string
   company_name: string
 }

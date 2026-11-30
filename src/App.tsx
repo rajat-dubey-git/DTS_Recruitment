@@ -70,6 +70,7 @@ import AdminOffersPage from './pages/admin/AdminOffersPage'
 import CustomerAgreementsPage from './pages/CustomerAgreementsPage'
 import RecruiterWorkspacePage from './pages/RecruiterWorkspacePage'
 import RecruiterCandidatesPage from './pages/RecruiterCandidatesPage'
+import RecruiterCandidateIntakePage from './pages/RecruiterCandidateIntakePage'
 import RecruiterApplicationsPage from './pages/RecruiterApplicationsPage'
 import RecruiterInterviewsPage from './pages/RecruiterInterviewsPage'
 import CustomerCandidatesPage from './pages/CustomerCandidatesPage'
@@ -121,7 +122,8 @@ export default function App() {
           </Route>
 
           <Route element={<CustomerRoute />}>
-            <Route path="/app/agreements" element={<CustomerAgreementsPage />} />
+            <Route path="/app/agreements" element={<CustomerAgreementsPage mode="agreements" />} />
+            <Route path="/app/create-service" element={<CustomerAgreementsPage mode="create-service" />} />
             <Route path="/app/candidates" element={<CustomerCandidatesPage />} />
             <Route path="/app/job-profiles" element={<CustomerJobProfilesPage />} />
             <Route path="/app/my-requirements" element={<CustomerRequirementsPage />} />
@@ -132,6 +134,7 @@ export default function App() {
 
           <Route element={<RecruiterRoute />}>
             <Route path="/app/assigned-requirements" element={<RecruiterWorkspacePage />} />
+            <Route path="/app/recruiter/candidate-intake" element={<RecruiterCandidateIntakePage />} />
             <Route path="/app/recruiter/candidates" element={<RecruiterCandidatesPage />} />
             <Route path="/app/recruiter/applications" element={<RecruiterApplicationsPage />} />
             <Route path="/app/recruiter/interviews" element={<RecruiterInterviewsPage />} />

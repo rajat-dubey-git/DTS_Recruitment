@@ -10,6 +10,7 @@ import {
   FileText,
   FileCheck2,
   FilePlus2,
+  UserPlus,
 } from 'lucide-react'
 
 import type { LucideIcon } from 'lucide-react'
@@ -48,6 +49,7 @@ export const navByRole: Record<Role, NavItem[]> = {
   CUSTOMER: [
     { label: 'Overview', icon: LayoutDashboard, path: '/app/dashboard' },
     { label: 'Agreements', icon: FileText, path: '/app/agreements' },
+    { label: 'Create Service', icon: FilePlus2, path: '/app/create-service' },
     { label: 'Job Profiles', icon: BriefcaseBusiness, path: '/app/job-profiles' },
     { label: 'My Requirements', icon: ClipboardList, path: '/app/my-requirements' },
     { label: 'Candidates', icon: Users, path: '/app/candidates' },
@@ -59,6 +61,7 @@ export const navByRole: Record<Role, NavItem[]> = {
     { label: 'Overview', icon: LayoutDashboard, path: '/app/dashboard' },
     { label: 'Assigned Requirements', icon: ClipboardList, path: '/app/assigned-requirements' },
     { label: 'Candidates', icon: Users, path: '/app/recruiter/candidates' },
+    { label: 'Add candidates', icon: UserPlus, path: '/app/recruiter/candidate-intake' },
     { label: 'Applications', icon: BriefcaseBusiness, path: '/app/recruiter/applications' },
     { label: 'Interviews', icon: CalendarDays, path: '/app/recruiter/interviews' },
   ],

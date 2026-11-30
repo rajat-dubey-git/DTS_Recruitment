@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { requireAuth } from '../auth/auth.middleware.js'
 import {
   getRecruiterRequirements,
+  createRecruiterCandidates,
   searchCandidates,
   getRecruiterCandidateDetails,
   streamRecruiterCandidateResume,
@@ -17,6 +18,7 @@ import {
 } from './recruiter.controller.js'
 import { createRecruiterOffer } from '../offers/offer.controller.js'
 import { offerPdfUpload } from '../offers/offer.upload.js'
+import { recruiterCandidateResumes } from './candidate-intake.upload.js'
 
 const router = Router()
 
@@ -39,6 +41,7 @@ router.post('/selections/:selectionId/offers', offerPdfUpload, createRecruiterOf
 router.get('/interviews', getRecruiterInterviews)
 router.post('/interviews', scheduleRecruiterInterview)
 router.patch('/interviews/:interviewId/status', updateRecruiterInterviewStatus)
+router.post('/candidates/bulk', recruiterCandidateResumes, createRecruiterCandidates)
 router.get('/candidates', searchCandidates)
 router.get('/candidates/:candidateId', getRecruiterCandidateDetails)
 router.get('/candidates/:candidateId/resume', streamRecruiterCandidateResume)

@@ -37,7 +37,6 @@ export default function RequirementConversionDialog({ intakeId, onClose, onConve
     const form = new FormData(event.currentTarget)
     try {
       await workspaceApi.convertRequirementIntake(intakeId, {
-        jobProfileId: Number(form.get('jobProfileId')),
         serviceOrderId: Number(form.get('serviceOrderId')),
         jobTitle: String(form.get('jobTitle') ?? ''),
         skills: String(form.get('skills') ?? '').split(/[,\n]/).map((skill) => skill.trim()).filter(Boolean),
@@ -56,11 +55,11 @@ export default function RequirementConversionDialog({ intakeId, onClose, onConve
         <div className="customer-modal-heading">
           <div>
             <h2 id="convert-requirement-title">Review and create requirement</h2>
-            <p>Map this customer submission to an active job profile and a service covered by the active agreement.</p>
+            <p>Review the customer details and map the request to a service covered by an active agreement. The requirement opens immediately for recruiter assignment.</p>
           </div>
           <button type="button" className="customer-modal-close" onClick={onClose} aria-label="Close">×</button>
         </div>
-        {loading && <p className="database-read-only">Loading available profiles and service orders…</p>}
+        {loading && <p className="database-read-only">Loading eligible service orders…</p>}
         {!loading && options && (
           <form onSubmit={(event) => void convert(event)}>
             <section className="requirement-review">
@@ -81,17 +80,6 @@ export default function RequirementConversionDialog({ intakeId, onClose, onConve
               </dl>
             </section>
             <label>
-              Job profile category *
-              <select name="jobProfileId" required defaultValue="">
-                <option value="">Select a job profile…</option>
-                {options.jobProfiles.map((profile) => (
-                  <option key={profile.job_profile_id} value={profile.job_profile_id}>
-                    {profile.profile_code} — {profile.profile_name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
               Required skills (separate with commas or new lines)
               <textarea name="skills" rows={2} defaultValue={options.request.skills.join(', ')} />
             </label>
@@ -106,7 +94,6 @@ export default function RequirementConversionDialog({ intakeId, onClose, onConve
                 ))}
               </select>
             </label>
-            {options.jobProfiles.length === 0 && <p className="customer-form-error">Create and activate a job profile before converting this request.</p>}
             {options.serviceOrders.length === 0 && (
               <p className="customer-form-error">
                 No eligible service order is available for this customer. Activate an agreement with selected services,
@@ -119,7 +106,7 @@ export default function RequirementConversionDialog({ intakeId, onClose, onConve
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={busy || options.jobProfiles.length === 0 || options.serviceOrders.length === 0}
+                disabled={busy || options.serviceOrders.length === 0}
               >
                 {busy ? 'Converting…' : 'Create requirement'}
               </button>

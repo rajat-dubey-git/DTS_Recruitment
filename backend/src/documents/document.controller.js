@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { pool } from '../config/db.js'
 import { resolvePrivateStoragePath } from '../agreements/document-storage.js'
+import { isResumeDocumentShareable } from '../recruiter/resume-sharing.service.js'
 
 function httpError(statusCode, message) {
   return Object.assign(new Error(message), { statusCode })
@@ -19,12 +20,14 @@ export async function streamResumeDocument(req, res, next) {
               rs.document_id, rs.access_expires_at, rs.status,
               a.candidate_id, CONCAT_WS(' ', c.first_name, c.last_name) AS candidate_name,
               cd.file_path, cd.file_name,
-              cd.verification_status, cd.malware_scan_status
+              cd.verification_status, cd.malware_scan_status,
+              c.source AS candidate_source, uploader.role AS uploaded_by_role
        FROM resume_shares rs
        INNER JOIN applications a ON a.application_id = rs.application_id
        INNER JOIN candidates c ON c.candidate_id = a.candidate_id
        INNER JOIN candidate_documents cd
          ON cd.document_id = rs.document_id AND cd.candidate_id = a.candidate_id
+       LEFT JOIN users uploader ON uploader.user_id = cd.uploaded_by
        WHERE rs.share_id = ?`,
       [shareId],
     )
@@ -59,7 +62,7 @@ export async function streamResumeDocument(req, res, next) {
     } else if (req.authUser.role !== 'ADMIN') {
       throw httpError(403, 'You do not have permission to view this resume.')
     }
-    if (share.verification_status !== 'VERIFIED' || share.malware_scan_status !== 'CLEAN') {
+    if (!isResumeDocumentShareable(share)) {
       throw httpError(410, 'This resume is no longer available for sharing.')
     }
 

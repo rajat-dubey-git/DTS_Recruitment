@@ -9,14 +9,22 @@ import type { RecruiterApplication } from '../types/recruitment'
 
 const statuses = ['APPLIED', 'SCREENING', 'SHORTLISTED', 'INTERVIEW', 'SELECTED', 'REJECTED', 'WITHDRAWN']
 const nextStatuses: Record<string, string[]> = {
-  APPLIED: ['SCREENING', 'REJECTED'],
-  SCREENING: ['SHORTLISTED', 'REJECTED'],
-  SHORTLISTED: ['INTERVIEW', 'REJECTED'],
-  INTERVIEW: ['SELECTED', 'REJECTED'],
+  SHORTLISTED: ['SELECTED'],
 }
 
 function label(value: string) {
   return value.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase())
+}
+
+function customerDecisionLabel(value: NonNullable<RecruiterApplication['customer_decision']>) {
+  const labels = {
+    SCREENING_PASSED: 'Passed screening',
+    SCREENING_REJECTED: 'Rejected at screening',
+    SHORTLIST: 'Shortlisted after interview',
+    REJECT: 'Rejected after interview',
+    HOLD: 'On hold',
+  }
+  return labels[value]
 }
 
 function dateLabel(value: string) {
@@ -63,7 +71,8 @@ export default function RecruiterApplicationsPage() {
     setSavingApplicationId(applicationId)
     setError('')
     try {
-      await updateRecruiterApplicationStatus(applicationId, status, 'Updated from the recruiter applications workspace.')
+      const result = await updateRecruiterApplicationStatus(applicationId, status, 'Updated from the recruiter applications workspace.')
+      setMessage(result.emailWarning || 'Application status updated and candidate email sent.')
       setNextStatus((current) => {
         const next = { ...current }
         delete next[applicationId]
@@ -134,6 +143,15 @@ export default function RecruiterApplicationsPage() {
                   <p><strong>{application.job_title}</strong> · {application.company_name}</p>
                   <small>{application.application_number} · {application.requirement_number} · Submitted {dateLabel(application.applied_at)}</small>
                   {application.recruiter_name && <small> · Recruiter: {application.recruiter_name}</small>}
+                  {application.customer_decision && (
+                    <div className="mt-3 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900">
+                      <strong>Customer feedback: {customerDecisionLabel(application.customer_decision)}</strong>
+                      {application.customer_decision_notes && <p className="mt-1">{application.customer_decision_notes}</p>}
+                    </div>
+                  )}
+                  {application.latest_interview_status && (
+                    <small className="mt-2 block">Latest interview: {label(application.latest_interview_status)}</small>
+                  )}
                   {application.status === 'SELECTED' && application.selection_id !== null && (
                     <details className="recruiter-offer-details">
                       <summary>Upload offer letter</summary>

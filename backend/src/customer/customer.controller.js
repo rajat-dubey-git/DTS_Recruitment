@@ -8,6 +8,8 @@ import {
   listCustomerRequirements,
   submitCustomerRequirementRequest,
 } from '../admin/requirement-intake.service.js'
+import { assertCustomerCandidateDecisionAllowed } from './candidate-decisions.js'
+import { sendCandidateLifecycleEmail } from '../services/email.service.js'
 
 export async function getCustomerRequirements(req, res, next) {
   try {
@@ -52,10 +54,16 @@ export async function getCustomerSharedCandidates(req, res, next) {
         rs.application_id,
         a.candidate_id,
         a.requirement_id,
+        a.status AS application_status,
         rs.access_expires_at,
         CASE WHEN rs.access_expires_at > CURRENT_TIMESTAMP AND rs.status IN ('SHARED','VIEWED') THEN 1 ELSE 0 END AS is_accessible,
         TIMESTAMPDIFF(MINUTE, CURRENT_TIMESTAMP, rs.access_expires_at) AS minutes_remaining,
         rs.status AS share_status,
+        (SELECT i.status
+         FROM interviews i
+         WHERE i.application_id = a.application_id
+         ORDER BY i.round_number DESC
+         LIMIT 1) AS latest_interview_status,
         r.requirement_number AS requirement_code,
         r.job_title,
         CONCAT_WS(' ', c.first_name, c.last_name) AS candidate_name,
@@ -63,16 +71,21 @@ export async function getCustomerSharedCandidates(req, res, next) {
         CONCAT_WS(', ', c.current_city, c.current_state) AS current_location,
         c.expected_ctc,
         c.notice_period_days,
+        cd.verification_status AS resume_verification_status,
+        cd.malware_scan_status AS resume_malware_scan_status,
         (SELECT GROUP_CONCAT(s.skill_name ORDER BY s.skill_name SEPARATOR ', ')
          FROM candidate_skills cs
          JOIN skills s ON s.skill_id = cs.skill_id
          WHERE cs.candidate_id = c.candidate_id) AS primary_skills,
         latest_decision.decision AS customer_decision,
         latest_decision.notes AS decision_notes,
+        CASE WHEN latest_decision.decision IN ('SHORTLIST', 'REJECT', 'SCREENING_REJECTED') THEN 1 ELSE 0 END AS decision_is_final,
         cust.company_name
       FROM resume_shares rs
       JOIN applications a ON a.application_id = rs.application_id
       JOIN candidates c ON c.candidate_id = a.candidate_id
+      JOIN candidate_documents cd
+        ON cd.document_id = rs.document_id AND cd.candidate_id = c.candidate_id
       JOIN job_requirements r ON r.requirement_id = a.requirement_id
       JOIN customer_contacts cc ON cc.contact_id = rs.shared_with_contact_id
       JOIN customers cust ON cust.customer_id = cc.customer_id
@@ -80,7 +93,9 @@ export async function getCustomerSharedCandidates(req, res, next) {
         ON latest_decision.decision_id = (
           SELECT MAX(d.decision_id)
           FROM customer_candidate_decisions d
-          WHERE d.share_id = rs.share_id
+          INNER JOIN resume_shares decision_share ON decision_share.share_id = d.share_id
+          WHERE decision_share.application_id = a.application_id
+            AND d.customer_id = cc.customer_id
         )
       WHERE 1=1
     `
@@ -283,21 +298,36 @@ export async function submitCandidateDecision(req, res, next) {
     const decision = req.body?.decision
     const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim() : ''
     if (!Number.isSafeInteger(shareId) || shareId < 1) throw Object.assign(new Error('Invalid share ID.'), { statusCode: 400 })
-    if (!['SHORTLIST', 'REJECT', 'HOLD'].includes(decision)) {
-      throw Object.assign(new Error('Select SHORTLIST, REJECT or HOLD.'), { statusCode: 400 })
+    if (!['SCREENING_PASSED', 'SCREENING_REJECTED', 'SHORTLIST', 'REJECT', 'HOLD'].includes(decision)) {
+      throw Object.assign(new Error('Select a valid screening or interview decision.'), { statusCode: 400 })
     }
     if (notes.length > 1000) throw Object.assign(new Error('Notes must be 1,000 characters or fewer.'), { statusCode: 400 })
 
     const [shares] = await connection.execute(
       `SELECT rs.share_id, rs.status AS share_status, rs.access_expires_at,
               a.application_id, a.status AS application_status,
+              (SELECT i.status
+               FROM interviews i
+               WHERE i.application_id = a.application_id
+               ORDER BY i.round_number DESC
+               LIMIT 1) AS latest_interview_status,
+              c.email AS candidate_email, CONCAT_WS(' ', c.first_name, c.last_name) AS candidate_name,
               c.user_id AS candidate_user_id, candidate_user.status AS candidate_user_status,
               r.requirement_id, r.requirement_number, r.job_title,
-              cc.customer_id, cc.status AS contact_status
+              cc.customer_id, cc.status AS contact_status,
+              (SELECT d.decision
+               FROM customer_candidate_decisions d
+               INNER JOIN resume_shares decision_share ON decision_share.share_id = d.share_id
+               WHERE decision_share.application_id = a.application_id
+                 AND d.customer_id = cc.customer_id
+               ORDER BY d.decision_id DESC
+               LIMIT 1) AS previous_customer_decision,
+              owner.full_name AS recruiter_name, owner.email AS recruiter_email
        FROM resume_shares rs
        JOIN applications a ON a.application_id = rs.application_id
        JOIN candidates c ON c.candidate_id = a.candidate_id
        LEFT JOIN users candidate_user ON candidate_user.user_id = c.user_id
+       LEFT JOIN users owner ON owner.user_id = a.recruiter_id
        JOIN job_requirements r ON r.requirement_id = a.requirement_id
        JOIN customer_contacts cc ON cc.contact_id = rs.shared_with_contact_id
        WHERE rs.share_id = ?
@@ -320,10 +350,20 @@ export async function submitCandidateDecision(req, res, next) {
         throw Object.assign(new Error('You do not have permission to act on this share.'), { statusCode: 403 })
       }
     }
-    const expiry = share.access_expires_at ? new Date(share.access_expires_at).getTime() : 0
-    if (!['SHARED', 'VIEWED'].includes(share.share_status)
-      || !Number.isFinite(expiry) || expiry <= Date.now()) {
-      throw Object.assign(new Error('This resume share has expired or is no longer active.'), { statusCode: 410 })
+    assertCustomerCandidateDecisionAllowed({
+      currentDecision: share.previous_customer_decision,
+      applicationStatus: share.application_status,
+      latestInterviewStatus: share.latest_interview_status,
+      nextDecision: decision,
+    })
+    if (share.application_status === 'APPLIED') {
+      const expiry = share.access_expires_at ? new Date(share.access_expires_at).getTime() : 0
+      if (!['SHARED', 'VIEWED'].includes(share.share_status)
+        || !Number.isFinite(expiry) || expiry <= Date.now()) {
+        throw Object.assign(new Error('This resume share has expired or is no longer active.'), { statusCode: 410 })
+      }
+    } else if (share.share_status === 'REVOKED') {
+      throw Object.assign(new Error('This resume share was revoked and cannot receive a decision.'), { statusCode: 410 })
     }
 
     await connection.execute(
@@ -332,13 +372,19 @@ export async function submitCandidateDecision(req, res, next) {
        VALUES (?, ?, ?, ?, ?)`,
       [shareId, share.customer_id, req.authUser.user_id, decision, notes || null],
     )
-    const nextStatus = decision === 'SHORTLIST'
-      && ['APPLIED', 'SCREENING'].includes(share.application_status)
-      ? 'SHORTLISTED'
-      : decision === 'REJECT'
-        && !['SELECTED', 'REJECTED', 'WITHDRAWN'].includes(share.application_status)
-        ? 'REJECTED'
-        : null
+    const nextStatus = {
+      SCREENING_PASSED: 'SCREENING',
+      SCREENING_REJECTED: 'REJECTED',
+      SHORTLIST: 'SHORTLISTED',
+      REJECT: 'REJECTED',
+    }[decision] ?? null
+    const decisionLabel = {
+      SCREENING_PASSED: 'passed screening',
+      SCREENING_REJECTED: 'rejected at screening',
+      SHORTLIST: 'shortlisted after interview',
+      REJECT: 'rejected after interview',
+      HOLD: 'put on hold',
+    }[decision]
     if (nextStatus && nextStatus !== share.application_status) {
       await connection.execute(
         'UPDATE applications SET status = ? WHERE application_id = ?',
@@ -353,7 +399,7 @@ export async function submitCandidateDecision(req, res, next) {
           share.application_status,
           nextStatus,
           req.authUser.user_id,
-          (notes || `Customer decision: ${decision}`).slice(0, 500),
+          (notes || `Customer ${decisionLabel}.`).slice(0, 500),
         ],
       )
     }
@@ -362,19 +408,39 @@ export async function submitCandidateDecision(req, res, next) {
         userId: share.candidate_user_id,
         type: 'CUSTOMER_CANDIDATE_DECISION',
         title: `Customer reviewed your application: ${share.requirement_number}`,
-        message: `The customer marked your application ${decision.toLowerCase()}.`,
+        message: `The customer ${decisionLabel} for ${share.job_title}.`,
         targetUrl: '/app/candidate/applications',
       })
     }
     await notifyAssignedRecruiters(connection, share.requirement_id, {
       type: 'CUSTOMER_CANDIDATE_DECISION',
       title: `Customer decision: ${share.requirement_number}`,
-      message: `A customer marked a shared candidate ${decision.toLowerCase()}.`,
+      message: `${share.candidate_name} was ${decisionLabel} for ${share.job_title}.`,
       targetUrl: '/app/recruiter/applications',
     })
 
     await connection.commit()
-    return res.json({ message: `Candidate successfully marked as ${decision}.`, decision })
+    const email = await sendCandidateLifecycleEmail({
+      to: share.candidate_email,
+      candidateName: share.candidate_name,
+      recruiterName: share.recruiter_name,
+      recruiterEmail: share.recruiter_email,
+      subject: `Customer decision: ${share.job_title}`,
+      message: `The customer reviewed your profile for ${share.job_title} (${share.requirement_number}) and ${decisionLabel}.${notes ? ` Customer note: ${notes}` : ''}`,
+    })
+    const responseMessage = {
+      SCREENING_PASSED: 'Candidate passed screening; the recruiter can now schedule an interview.',
+      SCREENING_REJECTED: 'Candidate rejected at screening.',
+      SHORTLIST: 'Candidate shortlisted after interview.',
+      REJECT: 'Candidate rejected after interview.',
+      HOLD: 'Candidate put on hold.',
+    }[decision]
+    return res.json({
+      message: responseMessage,
+      decision,
+      emailSent: email.sent,
+      emailWarning: email.warning,
+    })
   } catch (error) {
     await connection.rollback()
     return next(error)

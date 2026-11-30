@@ -35,6 +35,7 @@ export default function CandidateProfilePage() {
   const [skillOptions, setSkillOptions] = useState<SkillOption[]>([])
   const [profileForm, setProfileForm] = useState<Record<string, string>>({})
   const [selectedSkills, setSelectedSkills] = useState<number[]>([])
+  const [customSkillsText, setCustomSkillsText] = useState('')
   const [educationForm, setEducationForm] = useState(emptyEducation)
   const [educationId, setEducationId] = useState<number | undefined>()
   const [experienceForm, setExperienceForm] = useState(emptyExperience)
@@ -165,7 +166,11 @@ export default function CandidateProfilePage() {
     setError('')
     setMessage('')
     try {
-      await candidateApi.updateSkills(selectedSkills)
+      await candidateApi.updateSkills(
+        selectedSkills,
+        customSkillsText.split(/[,\n]/).map((skill) => skill.trim()).filter(Boolean),
+      )
+      setCustomSkillsText('')
       await loadProfile()
       setMessage('Skills updated.')
     } catch (saveError: unknown) {
@@ -251,7 +256,17 @@ export default function CandidateProfilePage() {
               </label>
             ))}
           </div>
-        ) : <p className="text-sm text-slate-500">The skill catalog is empty. Contact an administrator.</p>}
+        ) : <p className="text-sm text-slate-500">The skill catalog is empty. Add your skills below.</p>}
+        <label className="form-field mt-5">
+          <span>Add skills not listed above</span>
+          <input
+            maxLength={10000}
+            placeholder="Type skills separated by commas or new lines"
+            value={customSkillsText}
+            onChange={(event) => setCustomSkillsText(event.target.value)}
+          />
+          <small className="text-slate-500">New skills will be added to the catalog and your profile.</small>
+        </label>
       </section>
 
       <section className="grid gap-6 xl:grid-cols-2">

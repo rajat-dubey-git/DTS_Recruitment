@@ -144,7 +144,14 @@ export default function RecruiterCandidateDetailsModal({ candidateId, requiremen
                   )}
                 </div>
                 {resume?.available ? (
-                  <iframe className="mt-4 min-h-[28rem] flex-1 rounded border border-slate-200" title={`${candidate.first_name}'s resume`} src={resumeUrl} />
+                  <>
+                    {resume.verification_status === 'PENDING' && resume.malware_scan_status === 'PENDING' && (
+                      <p className="mt-3 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+                        This recruiter-uploaded resume has not been malware-scanned by the platform.
+                      </p>
+                    )}
+                    <iframe className="mt-4 min-h-[28rem] flex-1 rounded border border-slate-200" title={`${candidate.first_name}'s resume`} src={resumeUrl} />
+                  </>
                 ) : (
                   <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-lg bg-amber-50 p-6 text-center">
                     <FileText size={28} className="text-amber-700" />
