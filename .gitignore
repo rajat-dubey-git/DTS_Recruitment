@@ -12,11 +12,6 @@ database command and value.txt
 *.docx
 *.DOCX
 *.txt
-!database_add_customer_candidate_decisions.sql
-!database_migration_business_code_sequences.sql
-!database_migration_staged_candidate_decisions.sql
-!full_script.sql
-!data_full_scripts.sql
 .kilo/
 DTS_Private_Storage/
 DTS_Solutions_Architectire_Blueprint/
