@@ -14,10 +14,10 @@ import { navByRole } from '../data/navigation'
 import { notificationsApi } from '../api/notifications'
 import type { NotificationItem } from '../api/notifications'
 import { ToastProvider } from '../context/ToastContext'
+import { formatDateTime } from '../utils/dateTime'
 
 function notificationDate(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+  return formatDateTime(value)
 }
 
 export default function AppLayout() {
@@ -47,7 +47,16 @@ export default function AppLayout() {
   useEffect(() => {
     void loadNotifications()
     const timer = window.setInterval(() => void loadNotifications(), 60000)
-    return () => window.clearInterval(timer)
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void loadNotifications()
+    }
+    window.addEventListener('focus', refreshWhenVisible)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshWhenVisible)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
   }, [loadNotifications])
 
   if (!user) return null

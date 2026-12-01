@@ -3,11 +3,7 @@ import { RefreshCw, Users } from 'lucide-react'
 import { workspaceApi } from '../api/workspace'
 import type { CustomerRecruiter } from '../api/workspace'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
-
-function dateLabel(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
-}
+import { formatDateTime } from '../utils/dateTime'
 
 export default function CustomerRecruitersPage() {
   const [recruiters, setRecruiters] = useState<CustomerRecruiter[]>([])
@@ -61,7 +57,7 @@ export default function CustomerRecruitersPage() {
                   </div>
                   <p>{recruiter.email}</p>
                   <p><strong>{recruiter.job_title}</strong> · {recruiter.requirement_number}</p>
-                  <small>Assigned {dateLabel(recruiter.assigned_at)}</small>
+                  <small>Assigned {formatDateTime(recruiter.assigned_at)}</small>
                 </div>
               </article>
             ))}

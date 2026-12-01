@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react'
 import { workspaceApi } from '../api/workspace'
 import type { DashboardAnalytics } from '../api/workspace'
 import { useAuth } from '../context/AuthContext'
+import { formatDateTime } from '../utils/dateTime'
 
 const metricIcons: Record<string, { icon: LucideIcon; tone: string }> = {
   customers: { icon: Building2, tone: 'blue' },
@@ -86,13 +87,7 @@ export default function OperationalDashboardPage() {
         ? 'RECRUITER OVERVIEW'
         : 'CANDIDATE OVERVIEW'
   const firstName = user.fullName.trim().split(/\s+/)[0] || user.fullName
-  const updatedLabel = lastUpdated
-    ? new Intl.DateTimeFormat('en-IN', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: 'Asia/Kolkata',
-    }).format(new Date(lastUpdated))
-    : 'Not available'
+  const updatedLabel = lastUpdated ? formatDateTime(lastUpdated) : 'Not available'
 
   return (
     <div className="dashboard">

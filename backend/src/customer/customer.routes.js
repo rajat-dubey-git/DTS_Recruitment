@@ -7,6 +7,7 @@ import {
   listCustomerRecruiters,
   listCustomerInterviews,
   getCustomerSharedCandidates,
+  getCustomerSharedCandidateDetails,
   submitCandidateDecision,
   listCustomerInvoices,
   downloadCustomerInvoice,
@@ -30,6 +31,7 @@ router.get('/job-profiles', listCustomerJobProfiles)
 router.get('/recruiters', listCustomerRecruiters)
 router.get('/interviews', listCustomerInterviews)
 router.get('/candidates', getCustomerSharedCandidates)
+router.get('/candidates/:shareId', getCustomerSharedCandidateDetails)
 router.post('/candidates/:shareId/decision', submitCandidateDecision)
 router.get('/invoices', listCustomerInvoices)
 router.get('/invoices/:invoiceId/download', downloadCustomerInvoice)

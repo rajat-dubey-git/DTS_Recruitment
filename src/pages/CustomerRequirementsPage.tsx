@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { BriefcaseBusiness, Plus, RefreshCw } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { workspaceApi } from '../api/workspace'
 import type {
   CustomerRequirement,
@@ -8,6 +9,8 @@ import type {
   CustomerRequirementRequest,
 } from '../api/workspace'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
+import { useToast } from '../context/ToastContext'
+import { dateTimeTimestamp, formatDateTime } from '../utils/dateTime'
 
 const initialForm: CustomerRequirementInput = {
   jobTitle: '',
@@ -27,8 +30,7 @@ const initialForm: CustomerRequirementInput = {
 
 function dateLabel(value: string | null) {
   if (!value) return 'Not submitted'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
+  return formatDateTime(value)
 }
 
 function label(value: string | null | undefined) {
@@ -37,6 +39,18 @@ function label(value: string | null | undefined) {
 
 function optionalNumber(value: string) {
   return value === '' ? null : Number(value)
+}
+
+type RequirementListItem = {
+  key: string
+  to: string
+  title: string
+  status: string
+  summary: string
+  reference: string
+  date: string
+  dateLabel: string
+  secondaryText: string | null
 }
 
 export default function CustomerRequirementsPage() {
@@ -48,9 +62,7 @@ export default function CustomerRequirementsPage() {
   const [showCreate, setShowCreate] = useState(false)
   const [skillsText, setSkillsText] = useState('')
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const requestPage = useListPagination(requests)
-  const requirementPage = useListPagination(requirements)
+  const showToast = useToast()
 
   const loadRequirements = useCallback(async () => {
     setLoading(true)
@@ -70,6 +82,52 @@ export default function CustomerRequirementsPage() {
     void loadRequirements()
   }, [loadRequirements])
 
+  const linkedRequirementIds = new Set(requirements.map((requirement) => requirement.requirement_id))
+  const items: RequirementListItem[] = [
+    ...requests
+      .filter((request) => !(
+        request.status === 'CONVERTED'
+        && request.requirement_id !== null
+        && linkedRequirementIds.has(request.requirement_id)
+      ))
+      .map((request) => ({
+        key: `request-${request.intake_id}`,
+        to: `/app/my-requirements/request/${request.intake_id}`,
+        title: request.job_title || `Requirement request #${request.intake_id}`,
+        status: request.status,
+        summary: [
+          request.headcount ? `${request.headcount} position(s)` : 'Headcount not set',
+          label(request.work_mode),
+          label(request.employment_schedule),
+        ].join(' · '),
+        reference: `Request #${request.intake_id}`,
+        date: request.submitted_at ?? request.created_at,
+        dateLabel: request.submitted_at ? 'Submitted' : 'Created',
+        secondaryText: request.skills_requested.length > 0
+          ? `Required skills: ${request.skills_requested.join(', ')}`
+          : null,
+      })),
+    ...requirements.map((requirement) => ({
+      key: `requirement-${requirement.requirement_id}`,
+      to: `/app/my-requirements/${requirement.requirement_id}`,
+      title: requirement.job_title,
+      status: requirement.status,
+      summary: `${requirement.headcount} position(s) · ${label(requirement.work_mode)} · ${label(requirement.employment_schedule)}`,
+      reference: requirement.requirement_number,
+      date: requirement.created_at,
+      dateLabel: 'Created',
+      secondaryText: [
+        `Service order ${requirement.order_number}`,
+        requirement.work_location,
+      ].filter(Boolean).join(' · '),
+    })),
+  ].sort((first, second) => {
+    const firstDate = dateTimeTimestamp(first.date)
+    const secondDate = dateTimeTimestamp(second.date)
+    return (Number.isNaN(secondDate) ? 0 : secondDate) - (Number.isNaN(firstDate) ? 0 : firstDate)
+  })
+  const requirementPage = useListPagination(items)
+
   const updateForm = <K extends keyof CustomerRequirementInput>(
     key: K,
     value: CustomerRequirementInput[K],
@@ -79,13 +137,12 @@ export default function CustomerRequirementsPage() {
     event.preventDefault()
     setSaving(true)
     setError('')
-    setMessage('')
     try {
       const result = await workspaceApi.createCustomerRequirement({
         ...form,
         skills: skillsText.split(/[,\n]/).map((skill) => skill.trim()).filter(Boolean),
       })
-      setMessage(result.message)
+      showToast(result.message)
       setForm(initialForm)
       setSkillsText('')
       setShowCreate(false)
@@ -103,7 +160,7 @@ export default function CustomerRequirementsPage() {
         <div>
           <div className="eyebrow">CUSTOMER PORTAL</div>
           <h1>My Requirements</h1>
-          <p>Submit hiring needs and track the requirements being handled for your organisation.</p>
+          <p>Submit hiring needs and follow recruitment progress from one list.</p>
         </div>
         <div className="flex gap-2">
           <button type="button" className="btn btn-outline" onClick={() => void loadRequirements()} disabled={loading}>
@@ -116,7 +173,6 @@ export default function CustomerRequirementsPage() {
       </div>
 
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="database-read-only" role="status">{message}</div>}
 
       {showCreate && (
         <section className="panel">
@@ -209,69 +265,34 @@ export default function CustomerRequirementsPage() {
       <section className="panel">
         <div className="customer-toolbar">
           <div>
-            <h2>Submitted requests</h2>
-            <p>Customer requests remain pending until reviewed and mapped to an approved service order.</p>
+            <h2>All requirements</h2>
+            <p>Your requests and active recruitment requirements are shown together.</p>
           </div>
-          <span className="agreement-status">{requests.length} requests</span>
-        </div>
-        {loading ? (
-          <div className="customer-empty">Loading requests…</div>
-        ) : requests.length === 0 ? (
-          <div className="customer-empty">You have not submitted any hiring requests yet.</div>
-        ) : (
-          <div className="agreement-line-list">
-            {requestPage.items.map((request) => (
-              <article className="agreement-line-card" key={request.intake_id}>
-                <div style={{ flex: 1 }}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <strong>{request.job_title || 'Requirement form link'}</strong>
-                    <span className="agreement-status">{label(request.status)}</span>
-                  </div>
-                  <p>{request.headcount ? `${request.headcount} position(s)` : 'No details submitted'} · {label(request.work_mode)} · {label(request.employment_schedule)}</p>
-                  {request.skills_requested.length > 0 && <small>Required skills: {request.skills_requested.join(', ')}</small>}
-                  <small>Submitted {dateLabel(request.submitted_at)} · Request #{request.intake_id}</small>
-                  {request.requirement_number && (
-                    <p>Recruitment requirement: {request.requirement_number} · {label(request.requirement_status)}</p>
-                  )}
-                </div>
-              </article>
-            ))}
-            <PaginationControls
-              page={requestPage.page}
-              pageCount={requestPage.pageCount}
-              total={requestPage.total}
-              onPageChange={requestPage.setPage}
-            />
-          </div>
-        )}
-      </section>
-
-      <section className="panel">
-        <div className="customer-toolbar">
-          <div>
-            <h2>Recruitment in progress</h2>
-            <p>Requirements linked to your organisation's service orders.</p>
-          </div>
-          <span className="agreement-status">{requirements.length} requirements</span>
+          <span className="agreement-status">{items.length} total</span>
         </div>
         {loading ? (
           <div className="customer-empty">Loading requirements…</div>
-        ) : requirements.length === 0 ? (
-          <div className="customer-empty"><BriefcaseBusiness size={18} /> No recruitment requirements are active yet.</div>
+        ) : items.length === 0 ? (
+          <div className="customer-empty"><BriefcaseBusiness size={18} /> No requirements yet. Create a new requirement to get started.</div>
         ) : (
           <div className="agreement-line-list">
-            {requirementPage.items.map((requirement) => (
-              <article className="agreement-line-card" key={requirement.requirement_id}>
+            {requirementPage.items.map((item) => (
+              <Link
+                className="agreement-line-card customer-requirement-link"
+                key={item.key}
+                to={item.to}
+              >
                 <div style={{ flex: 1 }}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <strong>{requirement.job_title}</strong>
-                    <span className="agreement-status">{label(requirement.status)}</span>
+                    <strong>{item.title}</strong>
+                    <span className="agreement-status">{label(item.status)}</span>
                   </div>
-                  <p>{requirement.requirement_number} · {requirement.headcount} position(s) · {label(requirement.work_mode)} · {label(requirement.employment_schedule)}</p>
-                  <small>Service order {requirement.order_number} · Created {dateLabel(requirement.created_at)}</small>
-                  {requirement.work_location && <small> · {requirement.work_location}</small>}
+                  <p>{item.reference} · {item.summary}</p>
+                  <small>{item.dateLabel} {dateLabel(item.date)}</small>
+                  {item.secondaryText && <small>{item.secondaryText}</small>}
                 </div>
-              </article>
+                <span className="customer-requirement-link-action">View details</span>
+              </Link>
             ))}
             <PaginationControls
               page={requirementPage.page}

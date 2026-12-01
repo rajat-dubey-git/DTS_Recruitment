@@ -4,6 +4,7 @@ import { BriefcaseBusiness, MapPin, Search } from 'lucide-react'
 import { candidateApi } from '../api/candidate'
 import type { CandidateRequirement } from '../api/candidate'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
+import { useToast } from '../context/ToastContext'
 
 export default function CandidateRequirementsPage() {
   const [requirements, setRequirements] = useState<CandidateRequirement[]>([])
@@ -12,7 +13,7 @@ export default function CandidateRequirementsPage() {
   const [loading, setLoading] = useState(true)
   const [busyRequirement, setBusyRequirement] = useState<number | null>(null)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const showToast = useToast()
   const requirementPage = useListPagination(requirements, `${search}:${location}`)
 
   async function loadRequirements(searchTerm = search, locationTerm = location) {
@@ -39,7 +40,6 @@ export default function CandidateRequirementsPage() {
   async function searchRequirements(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setLoading(true)
-    setMessage('')
     try {
       await loadRequirements(search, location)
     } catch (searchError: unknown) {
@@ -52,13 +52,12 @@ export default function CandidateRequirementsPage() {
   async function apply(requirement: CandidateRequirement) {
     setBusyRequirement(requirement.requirement_id)
     setError('')
-    setMessage('')
     try {
       const result = await candidateApi.apply(requirement.requirement_id)
       setRequirements((current) => current.map((item) => item.requirement_id === requirement.requirement_id
         ? { ...item, has_applied: 1 }
         : item))
-      setMessage(result.message)
+      showToast(result.message)
     } catch (applyError: unknown) {
       setError(applyError instanceof Error ? applyError.message : 'Unable to submit your application.')
     } finally {
@@ -75,7 +74,6 @@ export default function CandidateRequirementsPage() {
       </div>
 
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="database-read-only" role="status">{message}</div>}
 
       <form onSubmit={(event) => void searchRequirements(event)} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 md:grid-cols-[1fr_1fr_auto]">
         <label className="relative">

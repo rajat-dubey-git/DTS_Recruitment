@@ -9,6 +9,7 @@ import {
 import type { Candidate, RecruiterRequirement } from '../types/recruitment'
 import RecruiterCandidateDetailsModal from '../components/RecruiterCandidateDetailsModal'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
+import { useToast } from '../context/ToastContext'
 
 export default function RecruiterCandidatesPage() {
   const [requirements, setRequirements] = useState<RecruiterRequirement[]>([])
@@ -24,8 +25,8 @@ export default function RecruiterCandidatesPage() {
   const [loading, setLoading] = useState(true)
   const [busyCandidate, setBusyCandidate] = useState<number | null>(null)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
   const [detailCandidateId, setDetailCandidateId] = useState<number | null>(null)
+  const showToast = useToast()
 
   const openRequirements = requirements.filter((requirement) => requirement.status === 'OPEN')
   const candidatePage = useListPagination(
@@ -63,7 +64,6 @@ export default function RecruiterCandidatesPage() {
     }
     setLoading(true)
     setError('')
-    setMessage('')
     try {
       const result = await searchCandidates({
         requirementId,
@@ -93,7 +93,6 @@ export default function RecruiterCandidatesPage() {
     }
     setBusyCandidate(candidate.candidate_id)
     setError('')
-    setMessage('')
     try {
       const result = await submitCandidateToRequirement({
         candidateId: candidate.candidate_id,
@@ -102,7 +101,8 @@ export default function RecruiterCandidatesPage() {
       })
       setSubmittedIds((current) => new Set(current).add(candidate.candidate_id))
       setConsentConfirmed(false)
-      setMessage(result.emailWarning ? `${result.message} ${result.emailWarning}` : result.message)
+      const notice = result.emailWarning ? `${result.message} ${result.emailWarning}` : result.message
+      showToast(notice, result.emailWarning || !result.sharedWithCustomer ? 'error' : 'success')
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Unable to submit this candidate.')
     } finally {
@@ -122,7 +122,6 @@ export default function RecruiterCandidatesPage() {
       </div>
 
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="database-read-only" role="status">{message}</div>}
 
       <section className="panel" style={{ marginBottom: '1rem' }}>
         <form onSubmit={(event) => void runSearch(event)}>

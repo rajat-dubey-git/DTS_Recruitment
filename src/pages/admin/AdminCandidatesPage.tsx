@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Download, Search, ShieldCheck, UserRound } from 'lucide-react'
 import PaginationControls, { useListPagination } from '../../components/PaginationControls'
+import { useToast } from '../../context/ToastContext'
+import { formatDateTime } from '../../utils/dateTime'
 
 type AdminCandidate = {
   candidate_id: number
@@ -75,7 +77,7 @@ export default function AdminCandidatesPage() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const showToast = useToast()
   const candidatePage = useListPagination(candidates, query)
 
   async function loadCandidates(searchTerm = query) {
@@ -129,7 +131,6 @@ export default function AdminCandidatesPage() {
     if (selectedId === null || reviewDocumentId === null) return
     setBusy(true)
     setError('')
-    setMessage('')
     try {
       const result = await request<{ message: string }>(
         `/api/admin/candidates/${selectedId}/documents/${reviewDocumentId}/review`,
@@ -139,7 +140,7 @@ export default function AdminCandidatesPage() {
         },
       )
       await Promise.all([loadDetails(selectedId), loadCandidates()])
-      setMessage(result.message)
+      showToast(result.message)
     } catch (reviewError: unknown) {
       setError(reviewError instanceof Error ? reviewError.message : 'Unable to save resume review.')
     } finally {
@@ -155,7 +156,6 @@ export default function AdminCandidatesPage() {
         <p className="mt-1 text-sm text-slate-500">Review candidate profiles and record document verification and malware-scan outcomes.</p>
       </div>
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="database-read-only" role="status">{message}</div>}
 
       <form onSubmit={(event) => void searchCandidates(event)} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row">
         <label className="relative flex-1">
@@ -175,7 +175,6 @@ export default function AdminCandidatesPage() {
               key={candidate.candidate_id}
               onClick={() => {
                 setError('')
-                setMessage('')
                 setBusy(true)
                 loadDetails(candidate.candidate_id)
                   .catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : 'Unable to load candidate details.'))
@@ -241,7 +240,7 @@ export default function AdminCandidatesPage() {
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                           <div>
                             <p className="text-sm font-medium text-slate-800">{document.file_name}{document.is_current ? ' · Current' : ''}</p>
-                            <p className="text-xs text-slate-500">{document.verification_status} · Security scan {document.malware_scan_status} · {new Date(document.uploaded_at).toLocaleString()}</p>
+                            <p className="text-xs text-slate-500">{document.verification_status} · Security scan {document.malware_scan_status} · {formatDateTime(document.uploaded_at)}</p>
                           </div>
                           <div className="flex gap-2">
                             <a className="btn btn-outline" href={`/api/admin/candidates/${selectedId}/documents/${document.document_id}/download`}>

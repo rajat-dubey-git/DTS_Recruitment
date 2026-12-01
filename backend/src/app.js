@@ -13,6 +13,7 @@ import customerRoutes from './customer/customer.routes.js'
 import documentRoutes from './documents/document.routes.js'
 import candidateRoutes from './candidate/candidate.routes.js'
 import notificationRoutes from './notifications/notification.routes.js'
+import userRequestRoutes from './user-requests/user-request.routes.js'
 
 const app = express()
 const allowedOrigins = (process.env.CORS_ORIGIN || '')
@@ -43,6 +44,7 @@ app.use('/api/documents', documentRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/candidate', candidateRoutes)
 app.use('/api/notifications', notificationRoutes)
+app.use('/api/user-requests', userRequestRoutes)
 app.use('/api/auth/invitations', invitationRoutes)
 app.use('/api/public', requirementIntakeRoutes)
 

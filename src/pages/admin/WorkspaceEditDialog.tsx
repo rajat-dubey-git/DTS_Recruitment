@@ -85,13 +85,13 @@ export default function WorkspaceEditDialog({ module, record, onClose, onSaved }
                 />
               </label>
               <label>
-                Customer Code *
+                Customer Code
                 <input
                   value={String(formData.customer_code ?? '')}
-                  onChange={(e) => updateField('customer_code', e.target.value)}
+                  readOnly
                   maxLength={30}
-                  required
                 />
+                <small>Customer codes cannot be changed after creation.</small>
               </label>
               <label>
                 Industry
@@ -210,13 +210,13 @@ export default function WorkspaceEditDialog({ module, record, onClose, onSaved }
           {module === 'service-types' && (
             <>
               <label>
-                Service Code *
+                Service Code
                 <input
                   value={String(formData.service_code ?? '')}
-                  onChange={(e) => updateField('service_code', e.target.value)}
+                  readOnly
                   maxLength={30}
-                  required
                 />
+                <small>Service codes cannot be changed after creation.</small>
               </label>
               <label>
                 Service Name *
@@ -245,13 +245,13 @@ export default function WorkspaceEditDialog({ module, record, onClose, onSaved }
           {module === 'job-profiles' && (
             <>
               <label>
-                Profile Code *
+                Profile Code
                 <input
                   value={String(formData.profile_code ?? '')}
-                  onChange={(e) => updateField('profile_code', e.target.value)}
+                  readOnly
                   maxLength={30}
-                  required
                 />
+                <small>Profile codes cannot be changed after creation.</small>
               </label>
               <label>
                 Profile Name *

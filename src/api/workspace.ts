@@ -55,6 +55,14 @@ export type CreatableModule =
   | 'rate-cards'
   | 'service-orders'
 
+export type ReferenceCodeEntity =
+  | 'customers'
+  | 'service-types'
+  | 'job-profiles'
+  | 'agreements'
+  | 'service-orders'
+  | 'invoices'
+
 export type RequirementIntakeOptions = {
   request: {
     companyName: string
@@ -110,10 +118,18 @@ export type RequirementIntakeResult = {
 export type CustomerRequirementRequest = {
   intake_id: number
   job_title: string | null
+  job_description: string | null
   skills_requested: string[]
   headcount: number | null
   work_mode: string | null
+  work_location: string | null
+  experience_min_years: number | string | null
+  experience_max_years: number | string | null
+  salary_min: number | string | null
+  salary_max: number | string | null
   employment_schedule: string | null
+  hours_per_week: number | string | null
+  target_join_date: string | null
   status: string
   submitted_at: string | null
   created_at: string
@@ -131,6 +147,14 @@ export type CustomerRequirement = {
   work_mode: string
   work_location: string | null
   employment_schedule: string
+  job_description: string
+  experience_min_years: number | string | null
+  experience_max_years: number | string | null
+  salary_min: number | string | null
+  salary_max: number | string | null
+  hours_per_week: number | string | null
+  target_join_date: string | null
+  required_skills: string | null
   created_at: string
   order_number: string
 }
@@ -159,6 +183,7 @@ export type CustomerJobProfile = {
   default_experience_min: number | string | null
   default_experience_max: number | string | null
   status: string
+  headcount: number | string
 }
 
 export type CustomerRecruiter = {
@@ -684,12 +709,24 @@ export const workspaceApi = {
     }
   },
 
+  async nextReferenceCode(entity: ReferenceCodeEntity) {
+    try {
+      const response = await http.get<{ code: string }>(`/admin/reference-codes/${entity}`)
+      return response.data
+    } catch (error) {
+      throw new Error(messageFrom(error, 'Unable to generate a reference code.'))
+    }
+  },
+
   async inviteUser(values: {
     fullName: string
     email: string
     mobile?: string
     role: InvitationRole
     customerId?: number
+    designation?: string
+    contactType?: 'HIRING' | 'BILLING' | 'SIGNATORY' | 'TECHNICAL' | 'OTHER'
+    isPrimary?: boolean
   }) {
     try {
       const response = await http.post<InvitationResult>('/admin/users/invitations', values)

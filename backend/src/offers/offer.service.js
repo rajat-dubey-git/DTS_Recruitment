@@ -12,6 +12,7 @@ import {
   notifyActiveAdmins,
   notifyAssignedRecruiters,
 } from '../notifications/notification.service.js'
+import { parseDatabaseDateTime } from '../date-time.js'
 
 function httpError(message, statusCode) {
   return Object.assign(new Error(message), { statusCode })
@@ -136,7 +137,7 @@ export async function sendOffer(selectionIdValue, input, file, actor) {
         if (!assignments[0]) throw httpError('This requirement is not assigned to you.', 403)
       }
 
-      if (expiresAt && new Date(`${expiresOn}T23:59:59`).getTime() <= Date.now()) {
+      if (expiresAt && (parseDatabaseDateTime(expiresAt)?.getTime() ?? 0) <= Date.now()) {
         throw httpError('Expiry date must be in the future.', 400)
       }
 
@@ -254,7 +255,7 @@ export async function respondToCandidateOffer(userId, offerIdValue, response) {
     const offer = rows[0]
     if (!offer) throw httpError('Offer not found.', 404)
     if (offer.status !== 'SENT') throw httpError('Only a sent offer can be accepted or declined.', 409)
-    if (offer.expires_at && new Date(offer.expires_at).getTime() <= Date.now()) {
+    if (offer.expires_at && (parseDatabaseDateTime(offer.expires_at)?.getTime() ?? 0) <= Date.now()) {
       await connection.execute(
         `UPDATE offers SET status = 'EXPIRED'
          WHERE offer_id = ? AND status = 'SENT'`,

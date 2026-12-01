@@ -4,20 +4,25 @@ function httpError(statusCode, message) {
   return Object.assign(new Error(message), { statusCode })
 }
 
-export function isResumeDocumentShareable(document) {
+export function isResumeDocumentShareable(document, { allowPendingWithConsent = false } = {}) {
   if (document.verification_status === 'VERIFIED' && document.malware_scan_status === 'CLEAN') {
     return true
   }
-  return document.candidate_source === 'RECRUITER_ADDED'
+  if (document.candidate_source === 'RECRUITER_ADDED'
     && document.uploaded_by_role === 'RECRUITER'
     && document.verification_status === 'PENDING'
-    && document.malware_scan_status === 'PENDING'
+    && document.malware_scan_status === 'PENDING') {
+    return true
+  }
+  return allowPendingWithConsent
+    && ['PENDING', 'VERIFIED'].includes(document.verification_status)
+    && ['PENDING', 'CLEAN'].includes(document.malware_scan_status)
 }
 
 export async function createCustomerResumeShare(connection, applicationId, sharedByUserId) {
   const [applications] = await connection.execute(
     `SELECT a.application_id, a.requirement_id, a.candidate_id, a.recruiter_id,
-            agreement.customer_id
+            r.requirement_number, r.job_title, agreement.customer_id
      FROM applications a
      INNER JOIN job_requirements r ON r.requirement_id = a.requirement_id
      INNER JOIN service_orders so ON so.service_order_id = r.service_order_id
@@ -81,10 +86,10 @@ export async function createCustomerResumeShare(connection, applicationId, share
      LIMIT 1`,
     [application.candidate_id],
   )
-  if (!documents[0] || !isResumeDocumentShareable(documents[0])) {
+  if (!documents[0] || !isResumeDocumentShareable(documents[0], { allowPendingWithConsent: true })) {
     return {
       shareId: null,
-      reason: 'Sharing is pending administrator verification and a clean security scan of the current resume.',
+      reason: 'The current resume is unavailable because verification or security scanning failed.',
     }
   }
 
@@ -103,9 +108,9 @@ export async function createCustomerResumeShare(connection, applicationId, share
   )
   await notifyActiveCustomerContacts(connection, Number(application.customer_id), {
     type: 'CANDIDATE_SHARED',
-    title: 'Candidate profile shared',
-    message: 'A candidate profile and resume are available for your organization to review.',
-    targetUrl: '/app/candidates',
+    title: `Candidate shared: ${application.requirement_number}`,
+    message: `A candidate profile and resume for ${application.job_title} (${application.requirement_number}) are available for your organization to review.`,
+    targetUrl: '/app/my-requirements',
   })
 
   return { shareId, alreadyShared: false }

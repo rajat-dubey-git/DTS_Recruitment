@@ -7,6 +7,7 @@ import type {
   CandidateExperience,
   CandidateSkill,
 } from '../api/candidate'
+import { useToast } from '../context/ToastContext'
 
 type ProfileData = Awaited<ReturnType<typeof candidateApi.profile>>
 type SkillOption = { skill_id: number; skill_name: string; skill_category: string | null }
@@ -43,7 +44,7 @@ export default function CandidateProfilePage() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const showToast = useToast()
 
   async function loadProfile() {
     setError('')
@@ -102,7 +103,6 @@ export default function CandidateProfilePage() {
     event.preventDefault()
     setBusy('profile')
     setError('')
-    setMessage('')
     try {
       const numberValue = (value: string) => value.trim() === '' ? null : Number(value)
       await candidateApi.updateProfile({
@@ -117,7 +117,7 @@ export default function CandidateProfilePage() {
         profile_summary: profileForm.profile_summary.trim() || null,
       })
       await loadProfile()
-      setMessage('Profile details saved.')
+      showToast('Profile details saved.')
     } catch (saveError: unknown) {
       setError(saveError instanceof Error ? saveError.message : 'Unable to save profile details.')
     } finally {
@@ -129,13 +129,12 @@ export default function CandidateProfilePage() {
     event.preventDefault()
     setBusy('education')
     setError('')
-    setMessage('')
     try {
       await candidateApi.saveEducation({ ...educationForm, educationId })
       setEducationForm(emptyEducation)
       setEducationId(undefined)
       await loadProfile()
-      setMessage('Education details saved.')
+      showToast('Education details saved.')
     } catch (saveError: unknown) {
       setError(saveError instanceof Error ? saveError.message : 'Unable to save education details.')
     } finally {
@@ -147,13 +146,12 @@ export default function CandidateProfilePage() {
     event.preventDefault()
     setBusy('experience')
     setError('')
-    setMessage('')
     try {
       await candidateApi.saveExperience({ ...experienceForm, experienceId })
       setExperienceForm(emptyExperience)
       setExperienceId(undefined)
       await loadProfile()
-      setMessage('Work experience saved.')
+      showToast('Work experience saved.')
     } catch (saveError: unknown) {
       setError(saveError instanceof Error ? saveError.message : 'Unable to save work experience.')
     } finally {
@@ -164,7 +162,6 @@ export default function CandidateProfilePage() {
   async function saveSkills() {
     setBusy('skills')
     setError('')
-    setMessage('')
     try {
       await candidateApi.updateSkills(
         selectedSkills,
@@ -172,7 +169,7 @@ export default function CandidateProfilePage() {
       )
       setCustomSkillsText('')
       await loadProfile()
-      setMessage('Skills updated.')
+      showToast('Skills updated.')
     } catch (saveError: unknown) {
       setError(saveError instanceof Error ? saveError.message : 'Unable to update skills.')
     } finally {
@@ -203,7 +200,6 @@ export default function CandidateProfilePage() {
         </p>
       </div>
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="database-read-only" role="status">{message}</div>}
 
       <form onSubmit={(event) => void saveProfile(event)} className="rounded-xl border border-slate-200 bg-white p-6">
         <div className="mb-5 flex items-center gap-2">

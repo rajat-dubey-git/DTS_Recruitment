@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer'
+import { formatDateTime, parseDatabaseDateTime } from '../date-time.js'
 
 function mailConfig() {
   const host = process.env.SMTP_HOST?.trim()
@@ -98,7 +99,7 @@ export async function sendCandidateLifecycleEmail({
 export async function sendInvitationEmail({ to, fullName, invitationUrl, expiresAt }) {
   const safeName = escapeHtml(fullName)
   const safeUrl = escapeHtml(invitationUrl)
-  const expiry = new Date(expiresAt).toLocaleString()
+  const expiry = formatDateTime(parseDatabaseDateTime(expiresAt))
   await sendEmail({
     to,
     subject: 'Set up your DTS Recruitment account',
@@ -110,7 +111,7 @@ export async function sendInvitationEmail({ to, fullName, invitationUrl, expires
 export async function sendRequirementIntakeEmail({ to, companyName, intakeUrl, expiresAt }) {
   const safeCompany = escapeHtml(companyName)
   const safeUrl = escapeHtml(intakeUrl)
-  const expiry = new Date(expiresAt).toLocaleString()
+  const expiry = formatDateTime(parseDatabaseDateTime(expiresAt))
   await sendEmail({
     to,
     subject: 'Hiring requirement form',

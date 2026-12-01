@@ -16,6 +16,7 @@ import {
   notifyActiveCustomerContacts,
   notifyAssignedRecruiters,
 } from '../notifications/notification.service.js'
+import { nextReferenceCode } from './reference-code.service.js'
 
 const MAX_LIMIT = 100
 const MAX_OFFSET = 1000000
@@ -103,13 +104,51 @@ async function insertWorkspaceRecord(module, input, actorId) {
       throw badRequest('Payment terms must be a whole number from 0 to 365.')
     }
 
-    const [result] = await pool.execute(
-      `INSERT INTO customers
-        (customer_code, company_name, gstin, pan, industry, payment_terms_days, status, account_owner_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [customerCode, companyName, gstin, pan, industry, paymentTermsDays, status, actorId],
-    )
-    return { customerId: Number(result.insertId) }
+    const contactName = requiredText(input, 'contactFullName', 'Contact name', 100)
+    const contactEmail = requiredText(input, 'contactEmail', 'Contact email', 150).toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
+      throw badRequest('Enter a valid contact email address.')
+    }
+    const contactMobile = optionalText(input, 'contactMobile', 'Contact phone', 16)
+    if (contactMobile && !/^[+]?[0-9]{7,15}$/.test(contactMobile)) {
+      throw badRequest('Contact phone must contain 7 to 15 digits, optionally starting with +.')
+    }
+    const contactDesignation = optionalText(input, 'contactDesignation', 'Contact designation', 100)
+    const contactType = enumValue(input.contactType ?? 'HIRING', 'contact type', [
+      'HIRING', 'BILLING', 'SIGNATORY', 'TECHNICAL', 'OTHER',
+    ])
+    const addressType = enumValue(input.addressType ?? 'REGISTERED', 'address type', [
+      'REGISTERED', 'BILLING', 'SITE', 'OTHER',
+    ])
+    const addressLine = requiredText(input, 'addressLine', 'Address line', 255)
+    const city = requiredText(input, 'city', 'City', 100)
+    const state = optionalText(input, 'state', 'State', 100)
+    const postalCode = optionalText(input, 'postalCode', 'Postal code', 10)
+
+    const connection = await pool.getConnection()
+    try {
+      await connection.beginTransaction()
+      const [result] = await connection.execute(
+        `INSERT INTO customers
+          (customer_code, company_name, gstin, pan, industry, payment_terms_days, status, account_owner_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [customerCode, companyName, gstin, pan, industry, paymentTermsDays, status, actorId],
+      )
+      const customerId = Number(result.insertId)
+      await connection.execute(
+        `INSERT INTO customer_addresses
+          (customer_id, address_type, address_line, city, state, postal_code, is_primary)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`,
+        [customerId, addressType, addressLine, city, state, postalCode],
+      )
+      await connection.commit()
+      return { customerId }
+    } catch (error) {
+      await connection.rollback()
+      throw error
+    } finally {
+      connection.release()
+    }
   }
 
   if (module === 'skills') {
@@ -201,7 +240,7 @@ async function insertWorkspaceRecord(module, input, actorId) {
   }
 
   if (module === 'agreements') {
-    const agreementNumber = requiredText(input, 'agreementNumber', 'Agreement number', 50)
+    const agreementNumber = requiredText(input, 'agreementNumber', 'Agreement number', 50).toUpperCase()
     const customerId = positiveId(input.customerId, 'customer')
     const title = requiredText(input, 'title', 'Agreement title', 200)
     const status = enumValue(input.status ?? 'DRAFT', 'agreement status', [
@@ -262,7 +301,7 @@ async function insertWorkspaceRecord(module, input, actorId) {
   }
 
   if (module === 'service-orders') {
-    const orderNumber = requiredText(input, 'orderNumber', 'Order number', 50)
+    const orderNumber = requiredText(input, 'orderNumber', 'Order number', 50).toUpperCase()
     const agreementId = positiveId(input.agreementId, 'agreement')
     const serviceTypeId = positiveId(input.serviceTypeId, 'service type')
     const customerReference = optionalText(input, 'customerReference', 'Customer reference', 100)
@@ -556,18 +595,41 @@ export async function getDashboardSummary(_req, res, next) {
 
 export function listCustomers(req, res, next) {
   return listPage(req, res, next, {
-    columns: 'customer_id, customer_code, company_name, industry, status, payment_terms_days',
-    from: 'customers',
-    searchColumns: ['customer_code', 'company_name', 'industry'],
-    statusColumn: 'status',
+    columns: `c.customer_id, c.customer_code, c.company_name, c.industry, c.status, c.payment_terms_days,
+      (SELECT u.full_name
+       FROM customer_contacts cc
+       LEFT JOIN users u ON u.user_id = cc.user_id
+       WHERE cc.customer_id = c.customer_id AND cc.user_id IS NOT NULL
+       ORDER BY cc.is_primary DESC, cc.contact_id
+       LIMIT 1) AS contact_name,
+      (SELECT u.email
+       FROM customer_contacts cc
+       INNER JOIN users u ON u.user_id = cc.user_id
+       WHERE cc.customer_id = c.customer_id
+       ORDER BY cc.is_primary DESC, cc.contact_id
+       LIMIT 1) AS contact_email,
+      (SELECT u.mobile
+       FROM customer_contacts cc
+       INNER JOIN users u ON u.user_id = cc.user_id
+       WHERE cc.customer_id = c.customer_id
+       ORDER BY cc.is_primary DESC, cc.contact_id
+       LIMIT 1) AS contact_mobile,
+      (SELECT CONCAT(ca.address_type, ': ', CONCAT_WS(', ', ca.address_line, ca.city, ca.state, ca.postal_code))
+       FROM customer_addresses ca
+       WHERE ca.customer_id = c.customer_id
+       ORDER BY ca.is_primary DESC, FIELD(ca.address_type, 'REGISTERED', 'BILLING', 'SITE', 'OTHER'), ca.address_id
+       LIMIT 1) AS address`,
+    from: 'customers c',
+    searchColumns: ['c.customer_code', 'c.company_name', 'c.industry'],
+    statusColumn: 'c.status',
     filterColumns: [
-      { column: 'customer_code', type: 'text' },
-      { column: 'company_name', type: 'text' },
-      { column: 'industry', type: 'text' },
-      { column: 'status', type: 'enum' },
-      { column: 'payment_terms_days', type: 'numeric' },
+      { column: 'c.customer_code', type: 'text' },
+      { column: 'c.company_name', type: 'text' },
+      { column: 'c.industry', type: 'text' },
+      { column: 'c.status', type: 'enum' },
+      { column: 'c.payment_terms_days', type: 'numeric' },
     ],
-    orderBy: 'company_name, customer_id',
+    orderBy: 'c.company_name, c.customer_id',
   })
 }
 
@@ -579,6 +641,7 @@ export function listCustomerAddresses(req, res, next) {
       INNER JOIN customers c ON c.customer_id = ca.customer_id`,
     searchColumns: ['c.company_name', 'ca.city', 'ca.state', 'ca.postal_code'],
     filterColumns: [
+      { column: 'c.company_name', type: 'enum' },
       { column: 'ca.address_type', type: 'enum' },
     ],
     orderBy: 'c.company_name, ca.address_type, ca.address_id',
@@ -595,7 +658,7 @@ export function listCustomerContacts(req, res, next) {
     searchColumns: ['c.company_name', 'COALESCE(u.full_name, \'\')', 'u.email', 'cc.designation'],
     statusColumn: 'cc.status',
     filterColumns: [
-      { column: 'c.company_name', type: 'text' },
+      { column: 'c.company_name', type: 'enum' },
       { column: 'u.full_name', type: 'text' },
       { column: 'u.email', type: 'text' },
       { column: 'cc.designation', type: 'text' },
@@ -625,19 +688,20 @@ export function listRecruiters(req, res, next) {
 export function listUsers(req, res, next) {
   return listPage(req, res, next, {
     columns: `u.user_id, u.full_name, u.email, u.mobile, u.role, u.status,
-      u.last_login_at,
-      (SELECT c.company_name
-       FROM customer_contacts cc
-       INNER JOIN customers c ON c.customer_id = cc.customer_id
-       WHERE cc.user_id = u.user_id
-       ORDER BY cc.is_primary DESC, cc.contact_id
-        LIMIT 1) AS customer_company,
+      u.last_login_at, u.customer_company,
         CASE WHEN u.role = 'CANDIDATE' THEN
           CASE WHEN EXISTS (
             SELECT 1 FROM candidates candidate WHERE candidate.user_id = u.user_id
           ) THEN 'LINKED' ELSE 'MISSING' END
         ELSE NULL END AS candidate_profile_status`,
-    from: 'users u',
+    from: `(SELECT source_user.*,
+              (SELECT c.company_name
+               FROM customer_contacts cc
+               INNER JOIN customers c ON c.customer_id = cc.customer_id
+               WHERE cc.user_id = source_user.user_id
+               ORDER BY cc.is_primary DESC, cc.contact_id
+               LIMIT 1) AS customer_company
+            FROM users source_user) u`,
     searchColumns: ['u.full_name', 'u.email', 'u.mobile', 'u.role', 'u.status'],
     statusColumn: 'u.status',
     filterColumns: [
@@ -646,7 +710,7 @@ export function listUsers(req, res, next) {
       { column: 'u.mobile', type: 'text' },
       { column: 'u.role', type: 'enum' },
       { column: 'u.status', type: 'enum' },
-      { column: 'customer_company', type: 'text' },
+      { column: 'u.customer_company', type: 'enum' },
     ],
     orderBy: 'u.full_name, u.user_id',
   })
@@ -682,14 +746,21 @@ export function listServiceTypes(req, res, next) {
 export function listJobProfiles(req, res, next) {
   return listPage(req, res, next, {
     columns: `job_profile_id, profile_code, profile_name, category,
-      default_experience_min, default_experience_max, status`,
+      default_experience_min, default_experience_max,
+      COALESCE((
+        SELECT SUM(r.headcount)
+        FROM job_requirements r
+        WHERE r.job_profile_id = job_profiles.job_profile_id
+          AND r.status IN ('OPEN', 'ON_HOLD')
+      ), 0) AS headcount,
+      status`,
     from: 'job_profiles',
     searchColumns: ['profile_code', 'profile_name', 'category'],
     statusColumn: 'status',
     filterColumns: [
       { column: 'profile_code', type: 'text' },
       { column: 'profile_name', type: 'text' },
-      { column: 'category', type: 'text' },
+      { column: 'category', type: 'enum' },
       { column: 'status', type: 'enum' },
       { column: 'default_experience_min', type: 'numeric' },
       { column: 'default_experience_max', type: 'numeric' },
@@ -702,11 +773,16 @@ export function listAgreements(req, res, next) {
   return listPage(req, res, next, {
     columns: `a.agreement_id, a.agreement_number, c.company_name, a.title,
       COALESCE(current_version.status, a.status) AS status,
+      COALESCE((
+        SELECT SUM(line.headcount)
+        FROM agreement_service_lines line
+        WHERE line.agreement_version_id = current_version.agreement_version_id
+      ), 0) AS headcount,
       a.effective_date, a.expiry_date, a.signed_date`,
     from: `agreements a
       INNER JOIN customers c ON c.customer_id = a.customer_id
       LEFT JOIN (
-        SELECT version.agreement_id, version.status
+        SELECT version.agreement_id, version.agreement_version_id, version.status
         FROM agreement_versions version
         INNER JOIN (
           SELECT agreement_id, MAX(version_number) AS version_number
@@ -719,11 +795,12 @@ export function listAgreements(req, res, next) {
     statusColumn: 'COALESCE(current_version.status, a.status)',
     filterColumns: [
       { column: 'a.agreement_number', type: 'text' },
-      { column: 'c.company_name', type: 'text' },
+      { column: 'c.company_name', type: 'enum' },
       { column: 'a.title', type: 'text' },
       { column: 'COALESCE(current_version.status, a.status)', type: 'enum' },
       { column: 'a.effective_date', type: 'date' },
       { column: 'a.expiry_date', type: 'date' },
+      { column: 'a.signed_date', type: 'date' },
     ],
     orderBy: 'a.created_at DESC, a.agreement_id DESC',
   })
@@ -742,7 +819,7 @@ export function listRateCards(req, res, next) {
     searchColumns: ['a.agreement_number', 'c.company_name', 'st.service_name', 'jp.profile_name'],
     filterColumns: [
       { column: 'a.agreement_number', type: 'text' },
-      { column: 'c.company_name', type: 'text' },
+      { column: 'c.company_name', type: 'enum' },
       { column: 'st.service_name', type: 'text' },
       { column: 'jp.profile_name', type: 'text' },
       { column: 'rc.fee_type', type: 'enum' },
@@ -769,7 +846,7 @@ export function listServiceOrders(req, res, next) {
     filterColumns: [
       { column: 'so.order_number', type: 'text' },
       { column: 'a.agreement_number', type: 'text' },
-      { column: 'c.company_name', type: 'text' },
+      { column: 'c.company_name', type: 'enum' },
       { column: 'st.service_name', type: 'text' },
       { column: 'so.title', type: 'text' },
       { column: 'so.status', type: 'enum' },
@@ -799,7 +876,7 @@ export function listRequirements(req, res, next) {
     statusColumn: 'r.status',
     filterColumns: [
       { column: 'r.requirement_number', type: 'text' },
-      { column: 'c.company_name', type: 'text' },
+      { column: 'c.company_name', type: 'enum' },
       { column: 'r.job_title', type: 'text' },
       { column: 'jp.profile_name', type: 'text' },
       { column: 'r.headcount', type: 'numeric' },
@@ -995,7 +1072,7 @@ export async function listRequirementIntakes(req, res, next) {
     searchColumns: ['c.company_name', 'COALESCE(u.full_name, \'\')', 'u.email', 'i.job_title'],
     statusColumn: 'i.status',
     filterColumns: [
-      { column: 'c.company_name', type: 'text' },
+      { column: 'c.company_name', type: 'enum' },
       { column: 'u.full_name', type: 'text' },
       { column: 'u.email', type: 'text' },
       { column: 'i.job_title', type: 'text' },
@@ -1012,6 +1089,27 @@ export async function createWorkspaceRecord(req, res, next) {
   try {
     const result = await insertWorkspaceRecord(req.params.module, req.body ?? {}, req.authUser.user_id)
     return res.status(201).json(result)
+  } catch (error) {
+    if (error?.code === 'ER_DUP_ENTRY') {
+      const messages = {
+        customers: 'That customer code or tax identifier is already in use.',
+        'service-types': 'That service code is already in use.',
+        'job-profiles': 'That job profile code is already in use.',
+        agreements: 'That agreement number is already in use.',
+        'service-orders': 'That service order number is already in use.',
+      }
+      if (messages[req.params.module]) {
+        return next(Object.assign(new Error(messages[req.params.module]), { statusCode: 409 }))
+      }
+    }
+    return next(error)
+  }
+}
+
+export async function getNextReferenceCode(req, res, next) {
+  try {
+    const code = await nextReferenceCode(req.params.entity)
+    return res.json({ code })
   } catch (error) {
     return next(error)
   }
@@ -1113,7 +1211,6 @@ export async function updateWorkspaceRecord(req, res, next) {
 
     if (module === 'customers') {
       const companyName = requiredText(input, 'company_name', 'Company name', 200)
-      const customerCode = requiredText(input, 'customer_code', 'Customer code', 30).toUpperCase()
       const industry = optionalText(input, 'industry', 'Industry', 100)
       const status = enumValue(input.status ?? 'ACTIVE', 'customer status', ['PROSPECT', 'ACTIVE', 'INACTIVE'])
       const paymentTermsDays = input.payment_terms_days == null || input.payment_terms_days === ''
@@ -1122,9 +1219,9 @@ export async function updateWorkspaceRecord(req, res, next) {
 
       await pool.execute(
         `UPDATE customers
-         SET company_name = ?, customer_code = ?, industry = ?, status = ?, payment_terms_days = ?
+         SET company_name = ?, industry = ?, status = ?, payment_terms_days = ?
          WHERE customer_id = ?`,
-        [companyName, customerCode, industry, status, paymentTermsDays, recordId],
+        [companyName, industry, status, paymentTermsDays, recordId],
       )
       return res.json({ message: 'Customer updated successfully.' })
     }
@@ -1200,18 +1297,16 @@ export async function updateWorkspaceRecord(req, res, next) {
     }
 
     if (module === 'service-types') {
-      const serviceCode = requiredText(input, 'service_code', 'Service code', 30).toUpperCase()
       const serviceName = requiredText(input, 'service_name', 'Service name', 100)
       const employmentModel = enumValue(input.employment_model, 'employment model', ['DTS_PAYROLL', 'CUSTOMER_PAYROLL'])
       await pool.execute(
-        'UPDATE service_types SET service_code = ?, service_name = ?, employment_model = ? WHERE service_type_id = ?',
-        [serviceCode, serviceName, employmentModel, recordId],
+        'UPDATE service_types SET service_name = ?, employment_model = ? WHERE service_type_id = ?',
+        [serviceName, employmentModel, recordId],
       )
       return res.json({ message: 'Service type updated successfully.' })
     }
 
     if (module === 'job-profiles') {
-      const profileCode = requiredText(input, 'profile_code', 'Profile code', 30).toUpperCase()
       const profileName = requiredText(input, 'profile_name', 'Profile name', 150)
       const category = optionalText(input, 'category', 'Category', 100)
       const status = enumValue(input.status ?? 'ACTIVE', 'job profile status', ['DRAFT', 'ACTIVE', 'ARCHIVED'])
@@ -1220,10 +1315,10 @@ export async function updateWorkspaceRecord(req, res, next) {
 
       await pool.execute(
         `UPDATE job_profiles
-         SET profile_code = ?, profile_name = ?, category = ?, status = ?,
+         SET profile_name = ?, category = ?, status = ?,
              default_experience_min = ?, default_experience_max = ?
          WHERE job_profile_id = ?`,
-        [profileCode, profileName, category, status, experienceMin, experienceMax, recordId],
+        [profileName, category, status, experienceMin, experienceMax, recordId],
       )
       return res.json({ message: 'Job profile updated successfully.' })
     }

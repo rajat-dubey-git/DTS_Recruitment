@@ -160,7 +160,9 @@ export default function RecruiterCandidateDetailsModal({ candidateId, requiremen
                         ? `Resume is unavailable until reviewed (${resume.verification_status}; scan ${resume.malware_scan_status}).`
                         : 'No current resume is on file.'}
                     </p>
-                    <p className="mt-1 text-xs text-amber-800">Only verified, security-cleared resumes can be opened or shared.</p>
+                    <p className="mt-1 text-xs text-amber-800">
+                      Only verified, security-cleared resumes can be previewed here. Pending resumes can be shared after confirming candidate consent.
+                    </p>
                   </div>
                 )}
               </section>

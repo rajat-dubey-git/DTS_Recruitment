@@ -11,9 +11,11 @@ The platform provides role-based workspaces for administrators, customer contact
 ### Key capabilities
 
 - Customer, service order, requirement, agreement, and job-profile management
+- Editable, automatically suggested reference codes for customers, services, profiles, agreements, orders, and invoice drafts
 - Recruiter assignment and candidate sourcing workflows
 - Candidate profiles, resumes, applications, education, and work history
 - Customer requirement intake and candidate screening decisions
+- Cross-role user requests with recruiter visibility scoped to assigned customers and admin responses
 - Interview scheduling and outcome tracking
 - Typed-name electronic agreement signing and generated PDF records
 - Placement selection and manual placement-invoice workflows
@@ -31,6 +33,12 @@ The platform provides role-based workspaces for administrators, customer contact
 | Authentication | JWT, HttpOnly cookies, bcrypt |
 | Document storage | Server-side private filesystem storage |
 | PDF generation | PDFKit |
+
+## Date and time conventions
+
+- Date-only values remain `YYYY-MM-DD` in forms, API payloads, and MySQL `DATE` columns; the interface and generated invoice documents display them as `DD/MM/YYYY`.
+- MySQL `DATETIME` values are interpreted and stored as Asia/Kolkata wall time. New database sessions use `+05:30`; existing database values are not migrated.
+- Timestamp displays use `DD/MM/YYYY HH:mm IST`. Interview scheduling inputs are interpreted as Asia/Kolkata time.
 
 ## Project structure
 
@@ -67,9 +75,13 @@ cd ..
 
 ### 2. Create the database
 
-Create a new MySQL database and apply the repository's setup and migration scripts using a MySQL administrator account. Back up an existing database before applying migrations.
+For a fresh installation, run [full_script.sql](./full_script.sql) once against a new, empty MySQL 8.0.16+ database using a MySQL administrator account. It creates the complete current schema without demo records. Do not run it against an existing database; back up existing databases and use the applicable reviewed migrations instead.
+
+To load synthetic demo records, run [data_full_scripts.sql](./data_full_scripts.sql) after the schema script. It does not create login credentials, and its document paths must be replaced with real files in private storage before testing downloads.
 
 Do not apply a fresh database seed or destructive setup script to an existing database.
+
+Apply [database_migration_business_code_sequences.sql](./database_migration_business_code_sequences.sql) after creating the base schema on both fresh and existing databases. For an existing database, back it up and also apply [database_migration_user_requests.sql](./database_migration_user_requests.sql) to add the cross-role request inbox.
 
 ### 3. Configure the backend
 
@@ -135,7 +147,7 @@ npm test
 - Keep passwords and secrets only in the environment.
 - Store resumes and agreement documents outside the public web root.
 - Candidate portal uploads require administrator review and an external malware scan.
-- Recruiter-added resumes require candidate consent and must be treated as unscanned.
+- Candidate resumes can be shared with a customer after explicit candidate consent. Resumes pending verification or security scanning are flagged for cautious review; rejected or failed resumes cannot be shared.
 - Password-reset, OTP, malware scanning, and all compliance workflows must be explicitly implemented and tested before production use.
 - Agreement templates contain or may contain placeholder legal terms and require legal/commercial approval.
 
@@ -147,7 +159,8 @@ The backend README provides additional endpoint and development details:
 
 ## Limitations
 
-- No automatic placement-fee, tax, requirement-number, agreement-number, or invoice-number calculation is guaranteed.
+- Invoice number suggestions are editable draft identifiers and do not replace an approved accounting numbering policy.
+- Placement-fee, tax, and requirement-number calculations are not automated.
 - No built-in malware scanner.
 - No SMS or email OTP login workflow.
 - No claim of legal validity or regulatory compliance.

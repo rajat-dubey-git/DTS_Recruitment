@@ -51,6 +51,7 @@ function candidateStageStatus(candidate: CustomerSharedCandidate) {
 export default function CustomerCandidatesPage() {
   const [candidates, setCandidates] = useState<CustomerSharedCandidate[]>([])
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const showToast = useToast()
 
   // Decision Modal State
@@ -74,10 +75,12 @@ export default function CustomerCandidatesPage() {
   async function loadSharedCandidates() {
     try {
       setLoading(true)
+      setError('')
       const data = await fetchCustomerSharedCandidates()
       setCandidates(data.candidates)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to load candidates'
+      setError(msg)
       showToast(msg, 'error')
     } finally {
       setLoading(false)
@@ -136,7 +139,9 @@ export default function CustomerCandidatesPage() {
       </div>
 
       {/* Candidate Cards Grid */}
-      {candidates.length === 0 && !loading ? (
+      {error ? (
+        <div className="form-error" role="alert">{error}</div>
+      ) : candidates.length === 0 && !loading ? (
         <div className="text-center py-20 bg-white rounded-xl border border-slate-200 shadow-sm">
           <Users className="w-12 h-12 mx-auto text-slate-300 mb-2" />
           <h3 className="text-slate-700 font-semibold">No candidates under review</h3>
@@ -210,10 +215,10 @@ export default function CustomerCandidatesPage() {
                     <span className="text-slate-400 block text-[11px]">Core Skills</span>
                     <p className="font-medium text-slate-700 truncate">{cand.primary_skills}</p>
                   </div>
-                  {cand.resume_verification_status === 'PENDING'
-                    && cand.resume_malware_scan_status === 'PENDING' && (
+                  {(cand.resume_verification_status !== 'VERIFIED'
+                    || cand.resume_malware_scan_status !== 'CLEAN') && (
                       <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-                        This recruiter-uploaded resume has not been malware-scanned by the platform.
+                        This resume has not completed verification and security scanning. It is shared with candidate consent; review it cautiously.
                       </p>
                     )}
 

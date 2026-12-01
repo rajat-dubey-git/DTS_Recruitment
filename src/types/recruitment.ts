@@ -147,6 +147,25 @@ export interface RecruiterApplication {
   latest_interview_status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW' | 'RESCHEDULED' | null
 }
 
+export interface RecruiterApplicationHistoryEvent {
+  history_id: number | null
+  old_status: string | null
+  new_status: string
+  change_reason: string | null
+  changed_at: string
+  changed_by_name: string
+}
+
+export interface RecruiterApplicationDetails {
+  application: Pick<
+    RecruiterApplication,
+    'application_id' | 'application_number' | 'status' | 'applied_at'
+    | 'requirement_id' | 'candidate_id' | 'candidate_name' | 'requirement_number'
+    | 'job_title' | 'company_name'
+  >
+  history: RecruiterApplicationHistoryEvent[]
+}
+
 export interface RecruiterInterview {
   interview_id: number
   application_id: number
@@ -190,4 +209,45 @@ export interface CustomerSharedCandidate {
   resume_verification_status: string
   resume_malware_scan_status: string
   company_name: string
+}
+
+export interface CustomerSharedCandidateDetails {
+  candidate: {
+    candidate_id: number
+    candidate_code: string
+    first_name: string
+    last_name: string | null
+    email: string
+    mobile: string | null
+    current_city: string | null
+    current_state: string | null
+    total_experience_years: number | string | null
+    current_ctc: number | string | null
+    expected_ctc: number | string | null
+    notice_period_days: number | null
+    profile_summary: string | null
+  }
+  education: Array<{
+    education_id: number
+    qualification: string
+    specialization: string | null
+    institution: string | null
+    passing_year: number | null
+    grade_or_percentage: string | null
+  }>
+  experience: Array<{
+    experience_id: number
+    employer_name: string
+    designation: string
+    start_date: string | null
+    end_date: string | null
+    is_current: number | boolean
+  }>
+  skills: Array<{
+    skill_id: number
+    skill_name: string
+    skill_category: string | null
+    experience_years: number | string | null
+    proficiency: string | null
+  }>
 }

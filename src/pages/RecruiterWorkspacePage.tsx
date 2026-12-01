@@ -28,6 +28,7 @@ import RecruiterCandidateDetailsModal from '../components/RecruiterCandidateDeta
 import DirectRequirementResumeUploadDialog from '../components/DirectRequirementResumeUploadDialog'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
 import { useToast } from '../context/ToastContext'
+import { formatDate } from '../utils/dateTime'
 
 export default function RecruiterWorkspacePage() {
   const [requirements, setRequirements] = useState<RecruiterRequirement[]>([])
@@ -138,7 +139,10 @@ export default function RecruiterWorkspacePage() {
         requirementId: selectedReq.requirement_id,
         consentConfirmed: true,
       })
-      showToast(res.message)
+      showToast(
+        res.emailWarning ? `${res.message} ${res.emailWarning}` : res.message,
+        res.emailWarning || !res.sharedWithCustomer ? 'error' : 'success',
+      )
       setConsentConfirmed(false)
       await loadSubmissions(selectedReq.requirement_id)
       setActiveTab('submissions')
@@ -284,7 +288,7 @@ export default function RecruiterWorkspacePage() {
                   <div><p className="text-xs text-slate-500">Experience</p><p className="font-medium text-slate-800">{selectedReq.experience_min_years ?? 0}–{selectedReq.experience_max_years ?? 'Any'} years</p></div>
                   <div><p className="text-xs text-slate-500">Employment</p><p className="font-medium text-slate-800">{selectedReq.employment_schedule.replace('_', ' ')}{selectedReq.hours_per_week ? ` · ${selectedReq.hours_per_week} hrs/week` : ''}</p></div>
                   <div><p className="text-xs text-slate-500">Salary range</p><p className="font-medium text-slate-800">{selectedReq.salary_min ?? 'Not listed'} – {selectedReq.salary_max ?? 'Not listed'}</p></div>
-                  <div><p className="text-xs text-slate-500">Target join date</p><p className="font-medium text-slate-800">{selectedReq.target_join_date ? new Date(selectedReq.target_join_date).toLocaleDateString() : 'Not specified'}</p></div>
+                  <div><p className="text-xs text-slate-500">Target join date</p><p className="font-medium text-slate-800">{selectedReq.target_join_date ? formatDate(selectedReq.target_join_date) : 'Not specified'}</p></div>
                   <div><p className="text-xs text-slate-500">Assignment</p><p className="font-medium text-slate-800">{selectedReq.assignment_role}</p></div>
                 </div>
                 <div className="mt-4">

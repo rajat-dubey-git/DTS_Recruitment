@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Activity, Clock, RotateCcw } from 'lucide-react'
 import { candidateApi } from '../api/candidate'
 import type { CandidateApplication, CandidateTimelineEvent } from '../api/candidate'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
+import { useToast } from '../context/ToastContext'
+import { formatDateTime } from '../utils/dateTime'
 
 const withdrawableStatuses = new Set(['APPLIED', 'SCREENING', 'SHORTLISTED'])
 
@@ -14,28 +16,56 @@ export default function CandidateApplicationsPage() {
   const [loading, setLoading] = useState(true)
   const [busyApplication, setBusyApplication] = useState<number | null>(null)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const showToast = useToast()
   const applicationPage = useListPagination(applications)
 
-  async function loadApplications() {
+  const loadApplications = useCallback(async () => {
     const result = await candidateApi.applications()
-    setApplications(result.applications)
-  }
+    return result.applications
+  }, [])
 
   useEffect(() => {
     let active = true
-    candidateApi.applications()
-      .then((result) => {
-        if (active) setApplications(result.applications)
-      })
-      .catch((loadError: unknown) => {
+    const refresh = async () => {
+      try {
+        const latestApplications = await loadApplications()
+        if (active) setApplications(latestApplications)
+        const latestTimelines = await Promise.all(
+          [...expanded].map(async (applicationId) => {
+            const result = await candidateApi.timeline(applicationId)
+            return [applicationId, result.history] as const
+          }),
+        )
+        if (active && latestTimelines.length > 0) {
+          setTimelines((current) => {
+            const next = { ...current }
+            latestTimelines.forEach(([applicationId, history]) => {
+              next[applicationId] = history
+            })
+            return next
+          })
+        }
+      } catch (loadError: unknown) {
         if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load applications.')
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false)
-      })
-    return () => { active = false }
-  }, [])
+      }
+    }
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
+
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 60000)
+    window.addEventListener('focus', refreshWhenVisible)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshWhenVisible)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
+  }, [expanded, loadApplications])
 
   async function toggleTimeline(applicationId: number) {
     setError('')
@@ -60,16 +90,15 @@ export default function CandidateApplicationsPage() {
     if (!window.confirm(`Withdraw application for ${application.job_title}?`)) return
     setBusyApplication(application.application_id)
     setError('')
-    setMessage('')
     try {
       const result = await candidateApi.withdraw(application.application_id)
-      await loadApplications()
+      setApplications(await loadApplications())
       setTimelines((current) => ({ ...current, [application.application_id]: [] }))
       if (expanded.has(application.application_id)) {
         const timeline = await candidateApi.timeline(application.application_id)
         setTimelines((current) => ({ ...current, [application.application_id]: timeline.history }))
       }
-      setMessage(result.message)
+      showToast(result.message)
     } catch (withdrawError: unknown) {
       setError(withdrawError instanceof Error ? withdrawError.message : 'Unable to withdraw this application.')
     } finally {
@@ -88,7 +117,6 @@ export default function CandidateApplicationsPage() {
         <Link className="btn btn-primary" to="/app/candidate/requirements">Browse requirements</Link>
       </div>
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="database-read-only" role="status">{message}</div>}
 
       {loading ? <div className="panel database-message" role="status">Loading applications…</div>
         : applications.length === 0 ? (
@@ -107,7 +135,7 @@ export default function CandidateApplicationsPage() {
                     </div>
                     <p className="mt-1 text-sm text-slate-500">{application.requirement_number} · {application.work_location || 'Location not listed'}</p>
                     <p className="mt-1 text-xs text-slate-400">
-                      Application {application.application_number} · Submitted {new Date(application.applied_at).toLocaleString()}
+                      Application {application.application_number} · Submitted {formatDateTime(application.applied_at)}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -138,7 +166,7 @@ export default function CandidateApplicationsPage() {
                             <p className="font-medium text-slate-700">
                               {event.old_status ? `${event.old_status} → ` : ''}{event.new_status}
                             </p>
-                            <p className="text-xs text-slate-500">{new Date(event.changed_at).toLocaleString()}</p>
+                            <p className="text-xs text-slate-500">{formatDateTime(event.changed_at)}</p>
                             {event.change_reason && <p className="mt-1 text-xs text-slate-500">{event.change_reason}</p>}
                           </div>
                         </div>

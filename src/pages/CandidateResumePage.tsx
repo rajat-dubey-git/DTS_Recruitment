@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Download, FileText, Upload } from 'lucide-react'
+import { formatDateTime } from '../utils/dateTime'
 
 type Resume = {
   resume_id: number
@@ -86,7 +87,7 @@ export default function CandidateResumePage() {
                 <div className="flex-1 min-w-0">
                   <p className="font-medium text-slate-800 truncate">{resume.file_name}</p>
                   <p className="text-xs text-slate-500">
-                    {new Date(resume.upload_date).toLocaleString()} · Verification: {resume.verification_status} · Security scan: {resume.malware_scan_status}
+                    {formatDateTime(resume.upload_date)} · Verification: {resume.verification_status} · Security scan: {resume.malware_scan_status}
                   </p>
                 </div>
                 <a className="btn btn-outline" href={resume.download_url} download>
@@ -98,7 +99,7 @@ export default function CandidateResumePage() {
 
           {resume && (resume.verification_status !== 'VERIFIED' || resume.malware_scan_status !== 'CLEAN') && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
-              Your resume is stored privately. It can only be shared with a customer after administrator verification and a clean security scan.
+              Your resume is stored privately. If you explicitly consent to a recruiter submitting your profile for a requirement, it may be shared with that customer while verification and security scanning are pending. Rejected or failed resumes cannot be shared.
             </div>
           )}
 

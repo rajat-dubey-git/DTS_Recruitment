@@ -14,6 +14,7 @@ import {
   approveServiceOrder,
   convertRequirementIntakeRecord,
   createWorkspaceRecord,
+  getNextReferenceCode,
   getRequirementIntakeOptions,
   listAgreements,
   listCustomers,
@@ -48,6 +49,7 @@ const router = Router()
 
 router.use(requireAuth, requireAdmin)
 
+router.get('/reference-codes/:entity', getNextReferenceCode)
 router.get('/dashboard', getDashboardSummary)
 router.get('/invoices', listAdminInvoices)
 router.get('/invoices/eligible-selections', listInvoiceableSelections)

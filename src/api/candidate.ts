@@ -88,6 +88,7 @@ export type CandidateDashboardApplication = Pick<
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/candidate${path}`, {
     ...init,
+    cache: init?.cache ?? (init?.method === undefined || init.method === 'GET' ? 'no-store' : undefined),
     credentials: 'include',
     headers: {
       ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),

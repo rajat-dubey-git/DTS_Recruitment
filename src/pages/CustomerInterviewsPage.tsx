@@ -3,14 +3,25 @@ import { CalendarDays, RefreshCw } from 'lucide-react'
 import { workspaceApi } from '../api/workspace'
 import type { CustomerInterview } from '../api/workspace'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
-
-function dateLabel(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
-}
+import { formatDateTime } from '../utils/dateTime'
 
 function label(value: string) {
   return value.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase())
+}
+
+function safeMeetingUrl(value: string) {
+  const trimmedValue = value.trim()
+  const hasProtocol = /^[a-z][a-z\d+.-]*:\/\//i.test(trimmedValue)
+  const urlValue = hasProtocol
+    ? trimmedValue
+    : `https://${trimmedValue}`
+  try {
+    const url = new URL(urlValue)
+    const hasSafeHost = hasProtocol || url.hostname.includes('.')
+    return hasSafeHost && (url.protocol === 'https:' || url.protocol === 'http:') ? url.href : null
+  } catch {
+    return null
+  }
 }
 
 export default function CustomerInterviewsPage() {
@@ -56,20 +67,38 @@ export default function CustomerInterviewsPage() {
           <div className="customer-empty"><CalendarDays size={18} /> No interviews are scheduled for candidates shared with your organisation.</div>
         ) : (
           <div className="agreement-line-list">
-            {interviewPage.items.map((interview) => (
-              <article className="agreement-line-card" key={interview.interview_id}>
-                <div style={{ flex: 1 }}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <strong>{interview.candidate_name} · Round {interview.round_number}</strong>
-                    <span className="agreement-status">{label(interview.status)}</span>
+            {interviewPage.items.map((interview) => {
+              const meetingUrl = interview.location_or_link
+                ? safeMeetingUrl(interview.location_or_link)
+                : null
+              return (
+                <article className="agreement-line-card" key={interview.interview_id}>
+                  <div style={{ flex: 1 }}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong>{interview.candidate_name} · Round {interview.round_number}</strong>
+                      <span className="agreement-status">{label(interview.status)}</span>
+                    </div>
+                    <p>{interview.job_title} · {interview.requirement_number} · {label(interview.interview_type)}</p>
+                    <p>{formatDateTime(interview.scheduled_start)} - {formatDateTime(interview.scheduled_end)}</p>
+                    {interview.location_or_link && (
+                      <p>
+                        {meetingUrl ? (
+                          <a
+                            href={meetingUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="customer-meeting-link"
+                          >
+                            Join meeting
+                          </a>
+                        ) : interview.location_or_link}
+                      </p>
+                    )}
+                    <small>{interview.application_number} · Interviewer: {interview.interviewer_name || 'Not assigned'}</small>
                   </div>
-                  <p>{interview.job_title} · {interview.requirement_number} · {label(interview.interview_type)}</p>
-                  <p>{dateLabel(interview.scheduled_start)} - {dateLabel(interview.scheduled_end)}</p>
-                  {interview.location_or_link && <p>{interview.location_or_link}</p>}
-                  <small>{interview.application_number} · Interviewer: {interview.interviewer_name || 'Not assigned'}</small>
-                </div>
-              </article>
-            ))}
+                </article>
+              )
+            })}
             <PaginationControls
               page={interviewPage.page}
               pageCount={interviewPage.pageCount}

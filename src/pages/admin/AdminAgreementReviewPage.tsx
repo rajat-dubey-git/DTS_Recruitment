@@ -14,6 +14,8 @@ import {
 import { workspaceApi } from '../../api/workspace'
 import type { AgreementDetail, AgreementServiceLineInput } from '../../api/workspace'
 import AgreementSampleTemplateModal from '../../components/AgreementSampleTemplateModal'
+import { useToast } from '../../context/ToastContext'
+import { dateInputValue, formatDate, formatDateTime } from '../../utils/dateTime'
 
 type DraftLine = {
   serviceTypeId: string
@@ -53,7 +55,7 @@ export default function AdminAgreementReviewPage() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const showToast = useToast()
   const [showSampleTemplate, setShowSampleTemplate] = useState(false)
 
   // Edit terms state
@@ -82,10 +84,10 @@ export default function AdminAgreementReviewPage() {
       if (data.version) {
         setInternalNote(data.version.internalReviewNote ?? '')
       }
-      setEffectiveDate(data.agreement.effectiveDate ?? '')
-      setExpiryDate(data.agreement.expiryDate ?? '')
-      setActivateEffectiveDate(data.agreement.effectiveDate ?? '')
-      setActivateExpiryDate(data.agreement.expiryDate ?? '')
+      setEffectiveDate(dateInputValue(data.agreement.effectiveDate))
+      setExpiryDate(dateInputValue(data.agreement.expiryDate))
+      setActivateEffectiveDate(dateInputValue(data.agreement.effectiveDate))
+      setActivateExpiryDate(dateInputValue(data.agreement.expiryDate))
       setEditLines(data.serviceLines.map((line) => ({
         serviceTypeId: String(line.service_type_id),
         jobProfileId: String(line.job_profile_id),
@@ -110,7 +112,6 @@ export default function AdminAgreementReviewPage() {
     if (!detail?.version) return
     setBusy(true)
     setError('')
-    setMessage('')
     try {
       const serviceLines: AgreementServiceLineInput[] = editLines.map((line) => ({
         serviceTypeId: Number(line.serviceTypeId),
@@ -132,7 +133,7 @@ export default function AdminAgreementReviewPage() {
       )
       setDetail(result)
       setEditing(false)
-      setMessage('Terms saved.')
+      showToast('Terms saved.')
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Unable to save terms.')
     } finally {
@@ -145,7 +146,6 @@ export default function AdminAgreementReviewPage() {
     if (!detail?.version || !decision) return
     setBusy(true)
     setError('')
-    setMessage('')
     try {
       const result = await workspaceApi.reviewAdminAgreement(
         detail.agreement.agreementId,
@@ -160,7 +160,7 @@ export default function AdminAgreementReviewPage() {
       setDecision('')
       setCustomerComment('')
       setInternalComment('')
-      setMessage(
+      showToast(
         decision === 'APPROVE_FOR_SIGNATURE'
           ? 'Agreement approved for signature. Draft PDF generated for the customer.'
           : 'Changes requested from customer.',
@@ -177,7 +177,6 @@ export default function AdminAgreementReviewPage() {
     if (!detail?.version) return
     setBusy(true)
     setError('')
-    setMessage('')
     try {
       const result = await workspaceApi.activateAdminAgreement(
         detail.agreement.agreementId,
@@ -188,7 +187,7 @@ export default function AdminAgreementReviewPage() {
         },
       )
       setDetail(result)
-      setMessage('Agreement activated successfully.')
+      showToast('Agreement activated successfully.')
     } catch (activateError) {
       setError(activateError instanceof Error ? activateError.message : 'Unable to activate agreement.')
     } finally {
@@ -200,10 +199,9 @@ export default function AdminAgreementReviewPage() {
     if (!detail) return
     setBusy(true)
     setError('')
-    setMessage('')
     try {
       const result = await workspaceApi.provisionAgreementOrders(detail.agreement.agreementId)
-      setMessage(result.message)
+      showToast(result.message)
       await load()
     } catch (provisionError) {
       setError(provisionError instanceof Error ? provisionError.message : 'Unable to provision service orders.')
@@ -293,7 +291,6 @@ export default function AdminAgreementReviewPage() {
       </div>
 
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="agreement-success" role="status">{message}</div>}
 
       {detail && (
         <>
@@ -323,8 +320,8 @@ export default function AdminAgreementReviewPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
               <div><small>Customer</small><br /><strong>{detail.agreement.companyName}</strong></div>
               <div><small>Agreement #</small><br /><strong>{detail.agreement.agreementNumber}</strong></div>
-              <div><small>Effective date</small><br /><strong>{detail.agreement.effectiveDate ?? '—'}</strong></div>
-              <div><small>Expiry date</small><br /><strong>{detail.agreement.expiryDate ?? '—'}</strong></div>
+              <div><small>Effective date</small><br /><strong>{detail.agreement.effectiveDate ? formatDate(detail.agreement.effectiveDate) : '—'}</strong></div>
+              <div><small>Expiry date</small><br /><strong>{detail.agreement.expiryDate ? formatDate(detail.agreement.expiryDate) : '—'}</strong></div>
               {detail.version?.internalReviewNote && (
                 <div style={{ gridColumn: '1 / -1' }}><small>Internal review note</small><br /><span>{detail.version.internalReviewNote}</span></div>
               )}
@@ -579,7 +576,7 @@ export default function AdminAgreementReviewPage() {
                   <span>{event.customer_visible_comment ?? 'Status updated'}</span>
                   <small>
                     {event.actor_name ? `${event.actor_name} · ` : ''}
-                    {new Date(event.occurred_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                    {formatDateTime(event.occurred_at)}
                   </small>
                 </div>
               ))}

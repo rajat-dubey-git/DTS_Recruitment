@@ -40,10 +40,18 @@ export async function getMyDashboard(req, res, next) {
         [candidate.candidate_id],
       ),
       pool.execute(
-        `SELECT application_id, status, applied_at
-         FROM applications
-         WHERE candidate_id = ?
-         ORDER BY applied_at DESC
+        `SELECT a.application_id,
+                COALESCE((
+                  SELECT history.new_status
+                  FROM application_status_history history
+                  WHERE history.application_id = a.application_id
+                  ORDER BY history.changed_at DESC, history.history_id DESC
+                  LIMIT 1
+                ), a.status) AS status,
+                a.applied_at
+         FROM applications a
+         WHERE a.candidate_id = ?
+         ORDER BY a.applied_at DESC
          LIMIT 5`,
         [candidate.candidate_id],
       ),
@@ -504,7 +512,15 @@ export async function getMyApplications(req, res, next) {
     const candidate = await getCandidateForUser(req.authUser.user_id)
     if (!candidate) throw httpError(404, 'Your candidate profile is not linked to this account.')
     const [applications] = await pool.execute(
-      `SELECT a.application_id, a.application_number, a.status, a.source, a.applied_at,
+      `SELECT a.application_id, a.application_number,
+              COALESCE((
+                SELECT history.new_status
+                FROM application_status_history history
+                WHERE history.application_id = a.application_id
+                ORDER BY history.changed_at DESC, history.history_id DESC
+                LIMIT 1
+              ), a.status) AS status,
+              a.source, a.applied_at,
               r.requirement_id, r.requirement_number, r.job_title, r.work_location
        FROM applications a
        JOIN job_requirements r ON r.requirement_id = a.requirement_id
@@ -524,7 +540,17 @@ export async function getMyApplicationTimeline(req, res, next) {
     if (!candidate) throw httpError(404, 'Your candidate profile is not linked to this account.')
     const applicationId = Number(req.params.applicationId)
     const [rows] = await pool.execute(
-      'SELECT application_id, status, applied_at, rejection_reason FROM applications WHERE application_id = ? AND candidate_id = ?',
+      `SELECT a.application_id,
+              COALESCE((
+                SELECT history.new_status
+                FROM application_status_history history
+                WHERE history.application_id = a.application_id
+                ORDER BY history.changed_at DESC, history.history_id DESC
+                LIMIT 1
+              ), a.status) AS status,
+              a.applied_at, a.rejection_reason
+       FROM applications a
+       WHERE a.application_id = ? AND a.candidate_id = ?`,
       [applicationId, candidate.candidate_id],
     )
     if (!rows[0]) throw httpError(404, 'Application not found.')
@@ -532,7 +558,7 @@ export async function getMyApplicationTimeline(req, res, next) {
       `SELECT old_status, new_status, change_reason, changed_at
        FROM application_status_history
        WHERE application_id = ?
-       ORDER BY changed_at`,
+       ORDER BY changed_at, history_id`,
       [applicationId],
     )
     const events = history.length > 0

@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { Building2, CalendarDays, Download } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { AdminInvoice } from '../../api/workspace'
 import PaginationControls, { useListPagination } from '../../components/PaginationControls'
+import { formatDate } from '../../utils/dateTime'
 
 type AdminInvoiceRegisterProps = {
   invoices: AdminInvoice[]
@@ -12,8 +14,7 @@ type AdminInvoiceRegisterProps = {
 }
 
 function dateLabel(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
+  return formatDate(value)
 }
 
 function label(value: string) {
@@ -34,8 +35,11 @@ export default function AdminInvoiceRegister({
   recentOnly = false,
   onIssue,
 }: AdminInvoiceRegisterProps) {
-  const visibleInvoices = recentOnly ? invoices.slice(0, 3) : invoices
-  const invoicePage = useListPagination(visibleInvoices)
+  const [customerFilter, setCustomerFilter] = useState('')
+  const customerOptions = [...new Set(invoices.map((invoice) => invoice.company_name))].sort((a, b) => a.localeCompare(b))
+  const recentInvoices = recentOnly ? invoices.slice(0, 3) : invoices
+  const visibleInvoices = recentInvoices.filter((invoice) => !customerFilter || invoice.company_name === customerFilter)
+  const invoicePage = useListPagination(visibleInvoices, customerFilter)
 
   return (
     <section className="panel invoice-register-panel">
@@ -45,17 +49,26 @@ export default function AdminInvoiceRegister({
           <p>
             {recentOnly
               ? 'Showing up to 3 newest invoices. Drafts stay private until issued.'
-              : `${invoices.length} invoices · Drafts stay private; issued invoices appear in the customer portal.`}
+              : `${visibleInvoices.length} invoices · Drafts stay private; issued invoices appear in the customer portal.`}
           </p>
         </div>
+        {!recentOnly && (
+          <label className="form-field">
+            <span>Customer</span>
+            <select aria-label="Filter invoices by customer" value={customerFilter} onChange={(event) => setCustomerFilter(event.target.value)}>
+              <option value="">All customers</option>
+              {customerOptions.map((customer) => <option key={customer} value={customer}>{customer}</option>)}
+            </select>
+          </label>
+        )}
         {recentOnly && (
           <Link to="/app/admin/invoices" className="btn btn-outline">View all invoices</Link>
         )}
       </div>
       {loading ? (
         <div className="customer-empty">Loading invoices…</div>
-      ) : invoices.length === 0 ? (
-        <div className="customer-empty">No invoices have been created.</div>
+      ) : visibleInvoices.length === 0 ? (
+        <div className="customer-empty">{customerFilter ? 'No invoices match this customer.' : 'No invoices have been created.'}</div>
       ) : (
         <div className="customer-table-wrapper">
           <table className="customer-table">

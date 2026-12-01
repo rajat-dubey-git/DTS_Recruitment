@@ -11,6 +11,7 @@ import {
   getRequirementSubmissions,
   recordCandidateConsent,
   getRecruiterApplications,
+  getRecruiterApplicationDetails,
   getRecruiterInterviews,
   scheduleRecruiterInterview,
   updateRecruiterInterviewStatus,
@@ -36,6 +37,7 @@ router.use((req, res, next) => {
 router.get('/requirements', getRecruiterRequirements)
 router.get('/requirements/:requirementId/submissions', getRequirementSubmissions)
 router.get('/applications', getRecruiterApplications)
+router.get('/applications/:applicationId', getRecruiterApplicationDetails)
 router.patch('/applications/:applicationId/status', updateRecruiterApplicationStatus)
 router.post('/selections/:selectionId/offers', offerPdfUpload, createRecruiterOffer)
 router.get('/interviews', getRecruiterInterviews)

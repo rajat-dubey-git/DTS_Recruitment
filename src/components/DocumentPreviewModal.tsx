@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { X, ExternalLink, ShieldCheck, Clock, FileText } from 'lucide-react'
+import { formatDateTime } from '../utils/dateTime'
 
 interface DocumentPreviewModalProps {
   shareId: number | null
@@ -42,7 +43,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               {expiresAt && (
                 <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
                   <Clock className="w-3.5 h-3.5 text-amber-500" />
-                  Access valid until: {new Date(expiresAt).toLocaleString()}
+                  Access valid until: {formatDateTime(expiresAt)}
                 </p>
               )}
             </div>

@@ -10,6 +10,7 @@ import {
 } from './document-storage.js'
 import { notifyActiveCustomerContacts } from '../notifications/notification.service.js'
 import { notifyActiveAdmins } from '../notifications/notification.service.js'
+import { currentDateInTimeZone, formatDateTime } from '../date-time.js'
 
 const agreementStatus = {
   REVIEW: 'PENDING_ADMIN_REVIEW',
@@ -195,7 +196,7 @@ async function customerHasAccess(userId, customerId, connection = pool) {
 }
 
 function agreementNumber() {
-  const month = new Date().toISOString().slice(0, 7).replace('-', '')
+  const month = currentDateInTimeZone().slice(0, 7).replace('-', '')
   return `DTS-AGR-${month}-${randomBytes(4).toString('hex').toUpperCase()}`
 }
 
@@ -558,7 +559,7 @@ export async function saveAdminAgreementTerms(agreementIdValue, versionIdValue, 
       'DELETE FROM agreement_service_lines WHERE agreement_version_id = ?',
       [versionId],
     )
-    const rateCardDate = effectiveDate ?? new Date().toISOString().slice(0, 10)
+    const rateCardDate = effectiveDate ?? currentDateInTimeZone()
     for (const line of lines) {
       const [rateResult] = await connection.execute(
         `INSERT INTO rate_cards
@@ -664,7 +665,7 @@ function buildDraftDocument(agreement, version, lines, signature = null) {
     doc.font('Helvetica-Bold').text('Customer electronic signature')
     doc.font('Helvetica').text(`Signed by: ${signature.fullName}`)
     doc.text(`Customer account: ${signature.email}`)
-    doc.text(`Signed at (UTC): ${signature.signedAt}`)
+    doc.text(`Signed at (IST): ${formatDateTime(new Date(signature.signedAt))}`)
     doc.text('Method: Typed full name with affirmative electronic-signature consent.')
   } else {
     doc.font('Helvetica-Bold').text('For the customer')
@@ -1028,7 +1029,7 @@ export async function activateSignedAgreement(agreementIdValue, versionIdValue, 
     if (version.status !== agreementStatus.ACTIVATION || !version.signed_document_path) {
       throw httpError('A digitally signed agreement is required before activation.', 409)
     }
-    const finalEffectiveDate = effectiveDate ?? new Date().toISOString().slice(0, 10)
+    const finalEffectiveDate = effectiveDate ?? currentDateInTimeZone()
     const finalExpiryDate = expiryDate ?? version.expiry_date
     if (finalExpiryDate && finalExpiryDate < finalEffectiveDate) {
       throw httpError('Expiry date cannot be earlier than the effective date.')

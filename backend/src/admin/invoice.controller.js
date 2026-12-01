@@ -96,7 +96,7 @@ export async function listInvoiceableSelections(_req, res, next) {
 export async function createAdminInvoice(req, res, next) {
   const connection = await pool.getConnection()
   try {
-    const invoiceNumber = requiredText(req.body?.invoiceNumber, 'Invoice number', 60)
+    const invoiceNumber = requiredText(req.body?.invoiceNumber, 'Invoice number', 60).toUpperCase()
     const placementId = positiveId(req.body?.placementId, 'selected candidate')
     const invoiceDate = validDate(req.body?.invoiceDate, 'Invoice date')
     const dueDate = validDate(req.body?.dueDate, 'Due date')
@@ -167,6 +167,9 @@ export async function createAdminInvoice(req, res, next) {
     })
   } catch (error) {
     await connection.rollback()
+    if (error?.code === 'ER_DUP_ENTRY') {
+      return next(httpError(409, 'That invoice number is already in use. Choose a different number.'))
+    }
     return next(error)
   } finally {
     connection.release()

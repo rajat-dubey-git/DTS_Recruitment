@@ -10,6 +10,7 @@ import {
 } from '../admin/requirement-intake.service.js'
 import { assertCustomerCandidateDecisionAllowed } from './candidate-decisions.js'
 import { sendCandidateLifecycleEmail } from '../services/email.service.js'
+import { parseDatabaseDateTime } from '../date-time.js'
 
 export async function getCustomerRequirements(req, res, next) {
   try {
@@ -87,25 +88,25 @@ export async function getCustomerSharedCandidates(req, res, next) {
       JOIN candidate_documents cd
         ON cd.document_id = rs.document_id AND cd.candidate_id = c.candidate_id
       JOIN job_requirements r ON r.requirement_id = a.requirement_id
-      JOIN customer_contacts cc ON cc.contact_id = rs.shared_with_contact_id
-      JOIN customers cust ON cust.customer_id = cc.customer_id
+      JOIN service_orders so ON so.service_order_id = r.service_order_id
+      JOIN agreements agreement ON agreement.agreement_id = so.agreement_id
+      JOIN customers cust ON cust.customer_id = agreement.customer_id
       LEFT JOIN customer_candidate_decisions latest_decision
         ON latest_decision.decision_id = (
           SELECT MAX(d.decision_id)
           FROM customer_candidate_decisions d
           INNER JOIN resume_shares decision_share ON decision_share.share_id = d.share_id
           WHERE decision_share.application_id = a.application_id
-            AND d.customer_id = cc.customer_id
+            AND d.customer_id = agreement.customer_id
         )
       WHERE 1=1
     `
     const params = []
 
     if (!isAdmin && customerId) {
-      sql += ` AND cc.customer_id = ?`
+      sql += ` AND agreement.customer_id = ?`
       params.push(customerId)
     }
-    sql += ` AND cc.status = 'ACTIVE'`
     sql += ` AND rs.share_id = (
       SELECT MAX(latest_share.share_id)
       FROM resume_shares latest_share
@@ -115,7 +116,85 @@ export async function getCustomerSharedCandidates(req, res, next) {
     sql += ` ORDER BY rs.shared_at DESC`
 
     const [shares] = await pool.execute(sql, params)
+    res.set('Cache-Control', 'no-store')
     return res.json({ candidates: shares })
+  } catch (error) {
+    return next(error)
+  }
+}
+
+export async function getCustomerSharedCandidateDetails(req, res, next) {
+  try {
+    const shareId = Number(req.params.shareId)
+    if (!Number.isSafeInteger(shareId) || shareId < 1) {
+      throw Object.assign(new Error('Invalid shared candidate ID.'), { statusCode: 400 })
+    }
+
+    const params = [shareId]
+    let customerCondition = ''
+    if (req.authUser.role !== 'ADMIN') {
+      const customerId = await getCustomerIdForUser(req.authUser.user_id)
+      if (!customerId) {
+        return res.status(403).json({ message: 'No customer account is linked to this user.' })
+      }
+      customerCondition = ' AND agreement.customer_id = ?'
+      params.push(customerId)
+    }
+
+    const [shares] = await pool.execute(
+      `SELECT c.candidate_id, c.candidate_code, c.first_name, c.last_name, c.email, c.mobile,
+              c.current_city, c.current_state, c.total_experience_years, c.current_ctc,
+              c.expected_ctc, c.notice_period_days, c.profile_summary
+       FROM resume_shares rs
+       INNER JOIN applications a ON a.application_id = rs.application_id
+       INNER JOIN candidates c ON c.candidate_id = a.candidate_id
+       INNER JOIN job_requirements r ON r.requirement_id = a.requirement_id
+       INNER JOIN service_orders so ON so.service_order_id = r.service_order_id
+       INNER JOIN agreements agreement ON agreement.agreement_id = so.agreement_id
+       WHERE rs.share_id = ?
+         AND rs.status IN ('SHARED', 'VIEWED')
+         AND rs.access_expires_at > CURRENT_TIMESTAMP
+         AND rs.share_id = (
+           SELECT MAX(latest_share.share_id)
+           FROM resume_shares latest_share
+           WHERE latest_share.application_id = rs.application_id
+         )${customerCondition}
+       LIMIT 1`,
+      params,
+    )
+    const candidate = shares[0]
+    if (!candidate) {
+      return res.status(404).json({ message: 'Candidate details are no longer available for this share.' })
+    }
+
+    const [[education], [experience], [skills]] = await Promise.all([
+      pool.execute(
+        `SELECT education_id, qualification, specialization, institution,
+                passing_year, grade_or_percentage
+         FROM candidate_education
+         WHERE candidate_id = ?
+         ORDER BY passing_year DESC, education_id DESC`,
+        [candidate.candidate_id],
+      ),
+      pool.execute(
+        `SELECT experience_id, employer_name, designation, start_date, end_date, is_current
+         FROM candidate_experience
+         WHERE candidate_id = ?
+         ORDER BY start_date DESC, experience_id DESC`,
+        [candidate.candidate_id],
+      ),
+      pool.execute(
+        `SELECT cs.skill_id, s.skill_name, s.skill_category,
+                cs.experience_years, cs.proficiency
+         FROM candidate_skills cs
+         INNER JOIN skills s ON s.skill_id = cs.skill_id
+         WHERE cs.candidate_id = ?
+         ORDER BY s.skill_name`,
+        [candidate.candidate_id],
+      ),
+    ])
+
+    return res.json({ candidate, education, experience, skills })
   } catch (error) {
     return next(error)
   }
@@ -133,14 +212,26 @@ async function getCustomerIdForUser(userId) {
   return rows[0]?.customer_id || null
 }
 
-export async function listCustomerJobProfiles(_req, res, next) {
+export async function listCustomerJobProfiles(req, res, next) {
   try {
+    const customerId = await getCustomerIdForUser(req.authUser.user_id)
+    if (!customerId) return res.status(403).json({ message: 'No customer account is linked to this user.' })
     const [jobProfiles] = await pool.execute(
-      `SELECT job_profile_id, profile_code, profile_name, category,
-              default_experience_min, default_experience_max, status
-       FROM job_profiles
-       WHERE status = 'ACTIVE'
-       ORDER BY profile_name, job_profile_id`,
+      `SELECT jp.job_profile_id, jp.profile_code, jp.profile_name, jp.category,
+              jp.default_experience_min, jp.default_experience_max, jp.status,
+              COALESCE((
+                SELECT SUM(r.headcount)
+                FROM job_requirements r
+                INNER JOIN service_orders so ON so.service_order_id = r.service_order_id
+                INNER JOIN agreements a ON a.agreement_id = so.agreement_id
+                WHERE r.job_profile_id = jp.job_profile_id
+                  AND a.customer_id = ?
+                  AND r.status IN ('OPEN', 'ON_HOLD')
+              ), 0) AS headcount
+       FROM job_profiles jp
+       WHERE jp.status = 'ACTIVE'
+       ORDER BY jp.profile_name, jp.job_profile_id`,
+      [customerId],
     )
     return res.json({ jobProfiles })
   } catch (error) {
@@ -314,7 +405,7 @@ export async function submitCandidateDecision(req, res, next) {
               c.email AS candidate_email, CONCAT_WS(' ', c.first_name, c.last_name) AS candidate_name,
               c.user_id AS candidate_user_id, candidate_user.status AS candidate_user_status,
               r.requirement_id, r.requirement_number, r.job_title,
-              cc.customer_id, cc.status AS contact_status,
+              cc.customer_id,
               (SELECT d.decision
                FROM customer_candidate_decisions d
                INNER JOIN resume_shares decision_share ON decision_share.share_id = d.share_id
@@ -337,9 +428,6 @@ export async function submitCandidateDecision(req, res, next) {
     if (shares.length === 0) throw Object.assign(new Error('Shared candidate record not found.'), { statusCode: 404 })
 
     const share = shares[0]
-    if (share.contact_status !== 'ACTIVE') {
-      throw Object.assign(new Error('The customer contact for this share is no longer active.'), { statusCode: 403 })
-    }
     if (req.authUser.role !== 'ADMIN') {
       const [contacts] = await connection.execute(
         `SELECT customer_id FROM customer_contacts
@@ -357,7 +445,9 @@ export async function submitCandidateDecision(req, res, next) {
       nextDecision: decision,
     })
     if (share.application_status === 'APPLIED') {
-      const expiry = share.access_expires_at ? new Date(share.access_expires_at).getTime() : 0
+      const expiry = share.access_expires_at
+        ? parseDatabaseDateTime(share.access_expires_at)?.getTime() ?? 0
+        : 0
       if (!['SHARED', 'VIEWED'].includes(share.share_status)
         || !Number.isFinite(expiry) || expiry <= Date.now()) {
         throw Object.assign(new Error('This resume share has expired or is no longer active.'), { statusCode: 410 })

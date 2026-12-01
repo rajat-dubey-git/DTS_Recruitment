@@ -4,6 +4,7 @@ import { ArrowRight, BriefcaseBusiness, FileText, UserRound, Users } from 'lucid
 import { candidateApi } from '../api/candidate'
 import type { CandidateDashboardApplication } from '../api/candidate'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
+import { formatDate } from '../utils/dateTime'
 
 type Dashboard = Awaited<ReturnType<typeof candidateApi.dashboard>>
 
@@ -15,21 +16,41 @@ export default function CandidateDashboardPage() {
 
   useEffect(() => {
     let active = true
-    candidateApi.dashboard()
-      .then((result) => {
-        if (active) setDashboard(result)
-      })
-      .catch((loadError: unknown) => {
+    let refreshing = false
+    const refresh = async () => {
+      if (refreshing) return
+      refreshing = true
+      try {
+        const result = await candidateApi.dashboard()
+        if (active) {
+          setDashboard(result)
+          setError('')
+        }
+      } catch (loadError: unknown) {
         if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load candidate dashboard.')
-      })
-      .finally(() => {
+      } finally {
+        refreshing = false
         if (active) setLoading(false)
-      })
-    return () => { active = false }
+      }
+    }
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
+
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 60000)
+    window.addEventListener('focus', refreshWhenVisible)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshWhenVisible)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
   }, [])
 
-  if (loading) return <div className="panel database-message" role="status">Loading your candidate dashboard…</div>
-  if (error) return <div className="form-error" role="alert">{error}</div>
+  if (loading && !dashboard) return <div className="panel database-message" role="status">Loading your candidate dashboard…</div>
+  if (error && !dashboard) return <div className="form-error" role="alert">{error}</div>
   if (!dashboard) return <div className="panel database-message">No candidate profile is linked to this account.</div>
 
   const fullName = `${dashboard.profile.first_name} ${dashboard.profile.last_name || ''}`.trim()
@@ -42,6 +63,7 @@ export default function CandidateDashboardPage() {
 
   return (
     <div className="space-y-6">
+      {error && <div className="form-error" role="alert">{error}</div>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Candidate overview</p>
@@ -81,7 +103,7 @@ export default function CandidateDashboardPage() {
               <div key={application.application_id} className="flex items-center justify-between gap-4 py-3">
                 <div>
                   <p className="text-sm font-medium text-slate-800">Application #{application.application_id}</p>
-                  <p className="text-xs text-slate-500">{new Date(application.applied_at).toLocaleDateString()}</p>
+                  <p className="text-xs text-slate-500">{formatDate(application.applied_at)}</p>
                 </div>
                 <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
                   {application.status}

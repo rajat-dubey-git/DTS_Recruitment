@@ -3,13 +3,14 @@ import { RefreshCw } from 'lucide-react'
 import { workspaceApi } from '../../api/workspace'
 import type { AdminInvoice } from '../../api/workspace'
 import AdminInvoiceRegister from './AdminInvoiceRegister'
+import { useToast } from '../../context/ToastContext'
 
 export default function AdminInvoicesPage() {
   const [invoices, setInvoices] = useState<AdminInvoice[]>([])
   const [loading, setLoading] = useState(true)
   const [issuingId, setIssuingId] = useState<number | null>(null)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const showToast = useToast()
 
   const loadInvoices = useCallback(async () => {
     setLoading(true)
@@ -31,10 +32,9 @@ export default function AdminInvoicesPage() {
     if (!window.confirm(`Issue invoice ${invoice.invoice_number} to ${invoice.company_name}?`)) return
     setIssuingId(invoice.invoice_id)
     setError('')
-    setMessage('')
     try {
       const result = await workspaceApi.issueAdminInvoice(invoice.invoice_id)
-      setMessage(result.message)
+      showToast(result.message)
       await loadInvoices()
     } catch (issueError) {
       setError(issueError instanceof Error ? issueError.message : 'Unable to issue this invoice.')
@@ -57,7 +57,6 @@ export default function AdminInvoicesPage() {
       </div>
 
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="invoice-success-banner" role="status">{message}</div>}
 
       <AdminInvoiceRegister
         invoices={invoices}

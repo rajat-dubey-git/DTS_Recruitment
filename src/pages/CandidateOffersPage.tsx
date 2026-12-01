@@ -3,6 +3,8 @@ import { Check, Download, X } from 'lucide-react'
 import { offerApi } from '../api/offers'
 import type { CandidateOffer } from '../api/offers'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
+import { useToast } from '../context/ToastContext'
+import { formatDate, formatDateTime } from '../utils/dateTime'
 
 function money(value: number | string | null) {
   if (value === null) return 'Not stated'
@@ -12,19 +14,16 @@ function money(value: number | string | null) {
     : 'Not stated'
 }
 
-function dateLabel(value: string | null) {
-  if (!value) return 'Not stated'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
-}
-
 export default function CandidateOffersPage() {
   const [offers, setOffers] = useState<CandidateOffer[]>([])
   const [loading, setLoading] = useState(true)
   const [busyOfferId, setBusyOfferId] = useState<number | null>(null)
+  const [customerFilter, setCustomerFilter] = useState('')
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const offerPage = useListPagination(offers)
+  const showToast = useToast()
+  const customerOptions = [...new Set(offers.map((offer) => offer.company_name))].sort((a, b) => a.localeCompare(b))
+  const visibleOffers = offers.filter((offer) => !customerFilter || offer.company_name === customerFilter)
+  const offerPage = useListPagination(visibleOffers, customerFilter)
 
   const loadOffers = useCallback(async () => {
     setError('')
@@ -63,10 +62,9 @@ export default function CandidateOffersPage() {
     if (!window.confirm(`Are you sure you want to ${verb} this offer?`)) return
     setBusyOfferId(offer.offer_id)
     setError('')
-    setMessage('')
     try {
       const result = await offerApi.respond(offer.offer_id, response)
-      setMessage(result.message)
+      showToast(result.message)
       await loadOffers()
     } catch (responseError) {
       setError(responseError instanceof Error ? responseError.message : 'Unable to respond to the offer.')
@@ -82,11 +80,20 @@ export default function CandidateOffersPage() {
         <h1 className="mt-1 text-2xl font-bold text-slate-800">My offer letters</h1>
         <p className="mt-1 text-sm text-slate-500">Review, download, and respond to offers sent to your account.</p>
       </div>
+      {offers.length > 0 && (
+        <label className="form-field max-w-sm">
+          <span>Customer</span>
+          <select aria-label="Filter offers by customer" value={customerFilter} onChange={(event) => setCustomerFilter(event.target.value)}>
+            <option value="">All customers</option>
+            {customerOptions.map((customer) => <option key={customer} value={customer}>{customer}</option>)}
+          </select>
+        </label>
+      )}
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="database-read-only" role="status">{message}</div>}
 
       {loading ? <div className="panel database-message" role="status">Loading offers…</div>
-        : offers.length === 0 ? (
+        : visibleOffers.length === 0 ? (
+          customerFilter ? <div className="panel database-message">No offers match this customer.</div> :
           <div className="panel database-message">No offer letters have been sent to you yet.</div>
         ) : (
           <div className="space-y-4">
@@ -104,8 +111,8 @@ export default function CandidateOffersPage() {
                     </p>
                     <dl className="offer-details">
                       <div><dt>Offered CTC</dt><dd>{money(offer.offered_ctc)}</dd></div>
-                      <div><dt>Expires</dt><dd>{dateLabel(offer.expires_at)}</dd></div>
-                      <div><dt>Proposed joining</dt><dd>{dateLabel(offer.proposed_joining_date)}</dd></div>
+                      <div><dt>Expires</dt><dd>{offer.expires_at ? formatDateTime(offer.expires_at) : 'Not stated'}</dd></div>
+                      <div><dt>Proposed joining</dt><dd>{offer.proposed_joining_date ? formatDate(offer.proposed_joining_date) : 'Not stated'}</dd></div>
                     </dl>
                     <p className="offer-amount-note">Amounts are shown as stated in the offer document.</p>
                   </div>

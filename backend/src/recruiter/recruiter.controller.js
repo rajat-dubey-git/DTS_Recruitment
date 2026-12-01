@@ -14,6 +14,7 @@ import {
 import { createRecruiterCandidateBatch } from './candidate-intake.service.js'
 import { sendCandidateLifecycleEmail } from '../services/email.service.js'
 import { assertInterviewSchedulingAllowed } from './application-workflow.js'
+import { dateTimeLocalToSql, formatDateTime, parseDateTimeLocal } from '../date-time.js'
 
 function httpError(statusCode, message) {
   return Object.assign(new Error(message), { statusCode })
@@ -294,6 +295,60 @@ export async function getRecruiterApplications(req, res, next) {
   }
 }
 
+export async function getRecruiterApplicationDetails(req, res, next) {
+  try {
+    const applicationId = Number(req.params.applicationId)
+    if (!Number.isSafeInteger(applicationId) || applicationId < 1) {
+      throw httpError(400, 'Invalid application ID.')
+    }
+
+    const scope = applicationScope(req)
+    const [applications] = await pool.execute(
+      `SELECT a.application_id, a.application_number, a.status, a.applied_at,
+              a.requirement_id, a.candidate_id,
+              CONCAT_WS(' ', candidate.first_name, candidate.last_name) AS candidate_name,
+              r.requirement_number, r.job_title, customer.company_name
+       FROM applications a
+       INNER JOIN candidates candidate ON candidate.candidate_id = a.candidate_id
+       INNER JOIN job_requirements r ON r.requirement_id = a.requirement_id
+       INNER JOIN service_orders so ON so.service_order_id = r.service_order_id
+       INNER JOIN agreements agreement ON agreement.agreement_id = so.agreement_id
+       INNER JOIN customers customer ON customer.customer_id = agreement.customer_id
+       WHERE a.application_id = ? AND ${scope.sql}
+       LIMIT 1`,
+      [applicationId, ...scope.values],
+    )
+    if (!applications[0]) throw httpError(404, 'Application not found or not assigned to you.')
+
+    const [history] = await pool.execute(
+      `SELECT history.history_id, history.old_status, history.new_status,
+              history.change_reason, history.changed_at,
+              CASE WHEN history.changed_by IS NULL THEN 'System'
+                ELSE COALESCE(actor.full_name, 'Account unavailable')
+              END AS changed_by_name
+       FROM application_status_history history
+       LEFT JOIN users actor ON actor.user_id = history.changed_by
+       WHERE history.application_id = ?
+       ORDER BY history.changed_at, history.history_id`,
+      [applicationId],
+    )
+
+    return res.json({
+      application: applications[0],
+      history: history.length ? history : [{
+        history_id: null,
+        old_status: null,
+        new_status: applications[0].status,
+        change_reason: 'Application received.',
+        changed_at: applications[0].applied_at,
+        changed_by_name: 'System',
+      }],
+    })
+  } catch (error) {
+    return next(error)
+  }
+}
+
 export async function updateRecruiterApplicationStatus(req, res, next) {
   const connection = await pool.getConnection()
   try {
@@ -457,7 +512,8 @@ export async function scheduleRecruiterInterview(req, res, next) {
     const locationOrLink = typeof req.body?.locationOrLink === 'string'
       ? req.body.locationOrLink.trim()
       : ''
-    const dateTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
+    const startDate = parseDateTimeLocal(scheduledStart)
+    const endDate = parseDateTimeLocal(scheduledEnd)
 
     if (!Number.isInteger(applicationId) || applicationId < 1) {
       throw httpError(400, 'Select a valid application.')
@@ -465,11 +521,7 @@ export async function scheduleRecruiterInterview(req, res, next) {
     if (!['PHONE', 'VIDEO', 'IN_PERSON'].includes(interviewType)) {
       throw httpError(400, 'Select a valid interview type.')
     }
-    if (typeof scheduledStart !== 'string' || typeof scheduledEnd !== 'string'
-      || !dateTimePattern.test(scheduledStart) || !dateTimePattern.test(scheduledEnd)
-      || Number.isNaN(new Date(scheduledStart).getTime())
-      || Number.isNaN(new Date(scheduledEnd).getTime())
-      || new Date(scheduledEnd).getTime() <= new Date(scheduledStart).getTime()) {
+    if (!startDate || !endDate || endDate.getTime() <= startDate.getTime()) {
       throw httpError(400, 'Enter a valid start and end time; the end must be later than the start.')
     }
     if (locationOrLink.length > 500) throw httpError(400, 'Location or meeting link must be 500 characters or fewer.')
@@ -535,8 +587,8 @@ export async function scheduleRecruiterInterview(req, res, next) {
         applicationId,
         rounds[0].next_round,
         interviewType,
-        `${scheduledStart.replace('T', ' ')}:00`,
-        `${scheduledEnd.replace('T', ' ')}:00`,
+        dateTimeLocalToSql(scheduledStart),
+        dateTimeLocalToSql(scheduledEnd),
         locationOrLink || null,
         req.authUser.user_id,
         req.authUser.user_id,
@@ -559,7 +611,7 @@ export async function scheduleRecruiterInterview(req, res, next) {
         userId: applications[0].candidate_user_id,
         type: 'INTERVIEW_SCHEDULED',
         title: `Interview scheduled: ${applications[0].job_title}`,
-        message: `Your interview is scheduled for ${scheduledStart.replace('T', ' ')}.`,
+        message: `Your interview is scheduled for ${formatDateTime(startDate)}.`,
         targetUrl: '/app/candidate/applications',
       })
     }
@@ -584,8 +636,8 @@ export async function scheduleRecruiterInterview(req, res, next) {
       message: [
         `An interview for ${application.job_title} (${application.requirement_number}) has been scheduled.`,
         `Type: ${interviewType.replace(/_/g, ' ')}`,
-        `Start: ${scheduledStart.replace('T', ' ')}`,
-        `End: ${scheduledEnd.replace('T', ' ')}`,
+        `Start: ${formatDateTime(startDate)}`,
+        `End: ${formatDateTime(endDate)}`,
         `Location or meeting link: ${locationOrLink || 'The recruiter will provide details.'}`,
       ].join('\n'),
     })
@@ -1202,8 +1254,11 @@ export async function submitCandidateForRequirement(req, res, next) {
     if (reqRows[0].status !== 'OPEN') throw httpError(409, 'Only open requirements can receive candidate submissions.')
 
     const [candidates] = await connection.execute(
-      `SELECT candidate_id, email, CONCAT_WS(' ', first_name, last_name) AS full_name FROM candidates
-       WHERE candidate_id = ? AND status IN ('NEW', 'ACTIVE')
+      `SELECT c.candidate_id, c.email, CONCAT_WS(' ', c.first_name, c.last_name) AS full_name,
+              c.user_id AS candidate_user_id, candidate_user.status AS candidate_user_status
+       FROM candidates c
+       LEFT JOIN users candidate_user ON candidate_user.user_id = c.user_id
+       WHERE c.candidate_id = ? AND c.status IN ('NEW', 'ACTIVE')
        FOR UPDATE`,
       [candidateId],
     )
@@ -1243,6 +1298,17 @@ export async function submitCandidateForRequirement(req, res, next) {
       Number(applicationId),
       req.authUser.user_id,
     )
+    if (candidates[0].candidate_user_id && candidates[0].candidate_user_status === 'ACTIVE') {
+      await createNotification(connection, {
+        userId: candidates[0].candidate_user_id,
+        type: 'APPLICATION_STATUS_CHANGED',
+        title: `Application submitted: ${reqRows[0].requirement_number}`,
+        message: `Your application for ${reqRows[0].job_title} has been submitted. ${share.shareId
+          ? 'The customer can now review your profile.'
+          : 'Customer access is pending the required consent or an available resume.'}`,
+        targetUrl: '/app/candidate/applications',
+      })
+    }
     await connection.commit()
 
     const email = await sendCandidateLifecycleEmail({
@@ -1257,6 +1323,7 @@ export async function submitCandidateForRequirement(req, res, next) {
     })
     return res.status(201).json({
       applicationId,
+      sharedWithCustomer: Boolean(share.shareId),
       message: share.shareId
          ? 'Candidate submitted and shared with the customer for 24 hours.'
          : `Candidate submitted. ${share.reason}`,

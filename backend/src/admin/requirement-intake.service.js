@@ -140,8 +140,11 @@ export async function listCustomerRequirements(userId) {
   )
   const [[requests], [requirements]] = await Promise.all([
     pool.execute(
-      `SELECT i.intake_id, i.job_title, i.skills_requested, i.headcount, i.work_mode, i.employment_schedule,
-              i.status, i.submitted_at, i.created_at,
+      `SELECT i.intake_id, i.job_title, i.job_description, i.skills_requested,
+              i.headcount, i.work_mode, i.work_location,
+              i.experience_min_years, i.experience_max_years,
+              i.salary_min, i.salary_max, i.employment_schedule, i.hours_per_week,
+              i.target_join_date, i.status, i.submitted_at, i.created_at,
               r.requirement_id, r.requirement_number, r.status AS requirement_status
        FROM customer_requirement_intakes i
        LEFT JOIN job_requirements r ON r.requirement_id = i.requirement_id
@@ -150,9 +153,16 @@ export async function listCustomerRequirements(userId) {
       [contact.customer_id],
     ),
     pool.execute(
-      `SELECT r.requirement_id, r.requirement_number, r.job_title, r.headcount,
-              r.status, r.work_mode, r.work_location, r.employment_schedule,
-              r.created_at, so.order_number
+      `SELECT r.requirement_id, r.requirement_number, r.job_title, r.job_description,
+              r.headcount, r.status, r.work_mode, r.work_location,
+              r.experience_min_years, r.experience_max_years, r.salary_min, r.salary_max,
+              r.employment_schedule, r.hours_per_week, r.target_join_date, r.created_at,
+              so.order_number,
+              (SELECT GROUP_CONCAT(s.skill_name ORDER BY s.skill_name SEPARATOR ', ')
+               FROM job_requirement_skills requirement_skill
+               INNER JOIN skills s ON s.skill_id = requirement_skill.skill_id
+               WHERE requirement_skill.requirement_id = r.requirement_id
+              ) AS required_skills
        FROM job_requirements r
        INNER JOIN service_orders so ON so.service_order_id = r.service_order_id
        INNER JOIN agreements a ON a.agreement_id = so.agreement_id

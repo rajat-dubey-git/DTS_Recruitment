@@ -4,6 +4,7 @@ import { offerApi } from '../../api/offers'
 import type { EligibleOfferSelection } from '../../api/offers'
 import OfferUploadForm from '../../components/OfferUploadForm'
 import PaginationControls, { useListPagination } from '../../components/PaginationControls'
+import { useToast } from '../../context/ToastContext'
 
 function statusLabel(status: string) {
   return status.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase())
@@ -12,9 +13,10 @@ function statusLabel(status: string) {
 export default function AdminOffersPage() {
   const [selections, setSelections] = useState<EligibleOfferSelection[]>([])
   const [selectionId, setSelectionId] = useState('')
+  const [customerFilter, setCustomerFilter] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const showToast = useToast()
 
   const loadSelections = useCallback(async () => {
     setLoading(true)
@@ -38,7 +40,9 @@ export default function AdminOffersPage() {
     () => selections.find((item) => String(item.selection_id) === selectionId) ?? null,
     [selectionId, selections],
   )
-  const selectionPage = useListPagination(selections)
+  const customerOptions = [...new Set(selections.map((selection) => selection.company_name))].sort((a, b) => a.localeCompare(b))
+  const visibleSelections = selections.filter((selection) => !customerFilter || selection.company_name === customerFilter)
+  const selectionPage = useListPagination(visibleSelections, customerFilter)
 
   return (
     <div className="dashboard">
@@ -48,11 +52,26 @@ export default function AdminOffersPage() {
           <h1>Offer letters</h1>
           <p>Upload an offer PDF for a selected candidate and send it to their candidate portal.</p>
         </div>
-        <span className="agreement-status">{selections.length} selected candidates</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="form-field">
+            <span>Customer</span>
+            <select
+              aria-label="Filter selected candidates by customer"
+              value={customerFilter}
+              onChange={(event) => {
+                setCustomerFilter(event.target.value)
+                setSelectionId('')
+              }}
+            >
+              <option value="">All customers</option>
+              {customerOptions.map((customer) => <option key={customer} value={customer}>{customer}</option>)}
+            </select>
+          </label>
+          <span className="agreement-status">{visibleSelections.length} selected candidates</span>
+        </div>
       </div>
 
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="database-read-only" role="status">{message}</div>}
 
       <div className="dashboard-grid">
         <section className="panel">
@@ -61,7 +80,7 @@ export default function AdminOffersPage() {
             <FileText size={18} />
           </div>
           {loading ? <p className="customer-empty">Loading candidates…</p>
-            : selections.length === 0 ? <p className="customer-empty">No selected candidates are ready for an offer.</p>
+            : visibleSelections.length === 0 ? <p className="customer-empty">No selected candidates match this customer.</p>
               : (
                 <div className="offer-selection-list">
                   {selectionPage.items.map((item) => (
@@ -109,7 +128,7 @@ export default function AdminOffersPage() {
               <OfferUploadForm
                 onSubmit={(form) => offerApi.sendAdmin(selected.selection_id, form)}
                 onSuccess={(successMessage) => {
-                  setMessage(successMessage)
+                  showToast(successMessage)
                   void loadSelections()
                 }}
               />

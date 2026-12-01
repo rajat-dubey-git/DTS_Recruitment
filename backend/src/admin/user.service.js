@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 import { pool } from '../config/db.js'
 import { isEmailConfigured, sendInvitationEmail } from '../services/email.service.js'
 import { ensureCandidateProfile } from '../candidate/account-link.service.js'
+import { parseDatabaseDateTime } from '../date-time.js'
 
 const ALLOWED_ROLES = new Set(['RECRUITER', 'CUSTOMER', 'CANDIDATE'])
 
@@ -79,7 +80,35 @@ function validateUserInput(input) {
     throw Object.assign(new Error('A customer organisation can only be assigned to a CUSTOMER user.'), { statusCode: 400 })
   }
 
-  return { fullName, email, mobile, role, customerId }
+  const hasContactMetadata = [
+    'designation',
+    'contactType',
+    'isPrimary',
+  ].some((key) => Object.prototype.hasOwnProperty.call(input ?? {}, key))
+  const designation = String(input?.designation ?? '').trim() || null
+  const contactType = String(input?.contactType ?? 'HIRING').trim().toUpperCase()
+  const isPrimary = input?.isPrimary ?? false
+
+  if (role === 'CUSTOMER' && designation && designation.length > 100) {
+    throw Object.assign(new Error('Designation must be 100 characters or fewer.'), { statusCode: 400 })
+  }
+  if (role === 'CUSTOMER' && !['HIRING', 'BILLING', 'SIGNATORY', 'TECHNICAL', 'OTHER'].includes(contactType)) {
+    throw Object.assign(new Error('Select a valid customer contact type.'), { statusCode: 400 })
+  }
+  if (role === 'CUSTOMER' && typeof isPrimary !== 'boolean') {
+    throw Object.assign(new Error('Primary contact must be selected or cleared.'), { statusCode: 400 })
+  }
+
+  return {
+    fullName,
+    email,
+    mobile,
+    role,
+    customerId,
+    customerContact: role === 'CUSTOMER'
+      ? { designation, contactType, isPrimary: isPrimary ? 1 : 0, hasMetadata: hasContactMetadata }
+      : null,
+  }
 }
 
 export async function inviteUser(input, createdBy) {
@@ -99,7 +128,7 @@ export async function inviteUser(input, createdBy) {
     throw Object.assign(new Error('FRONTEND_URL must use HTTPS in production.'), { statusCode: 500 })
   }
 
-  const { fullName, email, mobile, role, customerId } = validateUserInput(input)
+  const { fullName, email, mobile, role, customerId, customerContact } = validateUserInput(input)
   const connection = await pool.getConnection()
 
   let user
@@ -179,18 +208,33 @@ export async function inviteUser(input, createdBy) {
         throw Object.assign(new Error('This user is already associated with a different customer.'), { statusCode: 409 })
       }
       if (contacts[0]) {
-        await connection.execute(
-          `UPDATE customer_contacts
-           SET status = 'ACTIVE'
-           WHERE user_id = ? AND customer_id = ?`,
-          [userId, customerId],
-        )
+        if (customerContact?.hasMetadata) {
+          await connection.execute(
+            `UPDATE customer_contacts
+             SET status = 'ACTIVE', designation = ?, contact_type = ?, is_primary = ?
+             WHERE user_id = ? AND customer_id = ?`,
+            [customerContact.designation, customerContact.contactType, customerContact.isPrimary, userId, customerId],
+          )
+        } else {
+          await connection.execute(
+            `UPDATE customer_contacts
+             SET status = 'ACTIVE'
+             WHERE user_id = ? AND customer_id = ?`,
+            [userId, customerId],
+          )
+        }
       } else {
         await connection.execute(
           `INSERT INTO customer_contacts
             (customer_id, user_id, designation, contact_type, is_primary, status)
-           VALUES (?, ?, NULL, 'HIRING', 0, 'ACTIVE')`,
-          [customerId, userId],
+           VALUES (?, ?, ?, ?, ?, 'ACTIVE')`,
+          [
+            customerId,
+            userId,
+            customerContact?.designation ?? null,
+            customerContact?.contactType ?? 'HIRING',
+            customerContact?.isPrimary ?? 0,
+          ],
         )
       }
     }
@@ -407,7 +451,7 @@ export async function acceptInvitation(token, password) {
       invitation.accepted_at ||
       invitation.status !== 'INVITED' ||
       invitation.password_hash ||
-      new Date(invitation.expires_at).getTime() <= Date.now()
+      (parseDatabaseDateTime(invitation.expires_at)?.getTime() ?? 0) <= Date.now()
     ) {
       throw Object.assign(new Error('Invitation link is invalid, already used or expired.'), { statusCode: 400 })
     }

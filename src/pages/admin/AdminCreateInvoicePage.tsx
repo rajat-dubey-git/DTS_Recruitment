@@ -14,23 +14,16 @@ import { Link } from 'react-router-dom'
 import { workspaceApi } from '../../api/workspace'
 import type { AdminInvoice, InvoiceableSelection } from '../../api/workspace'
 import AdminInvoiceRegister from './AdminInvoiceRegister'
+import { useToast } from '../../context/ToastContext'
+import { addDaysToDateInput, todayDateInputValue } from '../../utils/dateTime'
 
 const amountFormatter = new Intl.NumberFormat('en-IN', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 })
 
-function localDate(date: Date) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
 function plusDays(dateString: string, days: number) {
-  const date = new Date(`${dateString}T00:00:00`)
-  date.setDate(date.getDate() + days)
-  return localDate(date)
+  return addDaysToDateInput(dateString, days)
 }
 
 function label(value: string) {
@@ -43,11 +36,13 @@ function formatAmount(value: number | string) {
 }
 
 export default function AdminCreateInvoicePage() {
-  const today = localDate(new Date())
+  const today = todayDateInputValue()
   const [invoices, setInvoices] = useState<AdminInvoice[]>([])
   const [selections, setSelections] = useState<InvoiceableSelection[]>([])
   const [placementId, setPlacementId] = useState('')
   const [invoiceNumber, setInvoiceNumber] = useState('')
+  const [invoiceNumberLoading, setInvoiceNumberLoading] = useState(false)
+  const [invoiceNumberSuggestionError, setInvoiceNumberSuggestionError] = useState('')
   const [invoiceDate, setInvoiceDate] = useState(today)
   const [dueDate, setDueDate] = useState(today)
   const [description, setDescription] = useState('')
@@ -57,7 +52,7 @@ export default function AdminCreateInvoicePage() {
   const [saving, setSaving] = useState(false)
   const [issuingId, setIssuingId] = useState<number | null>(null)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const showToast = useToast()
 
   const selectedCandidate = useMemo(
     () => selections.find((selection) => String(selection.placement_id) === placementId),
@@ -113,15 +108,34 @@ export default function AdminCreateInvoicePage() {
     }
   }, [])
 
+  const loadInvoiceNumberSuggestion = useCallback(async () => {
+    setInvoiceNumberLoading(true)
+    setInvoiceNumberSuggestionError('')
+    try {
+      const { code } = await workspaceApi.nextReferenceCode('invoices')
+      setInvoiceNumber(code)
+    } catch (suggestionError) {
+      setInvoiceNumberSuggestionError(
+        suggestionError instanceof Error ? suggestionError.message : 'Unable to generate an invoice number.',
+      )
+    } finally {
+      setInvoiceNumberLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  useEffect(() => {
+    void loadInvoiceNumberSuggestion()
+  }, [loadInvoiceNumberSuggestion])
 
   const chooseSelection = (value: string) => {
     setPlacementId(value)
     const selection = selections.find((item) => String(item.placement_id) === value)
     if (!selection) return
-    const date = localDate(new Date())
+    const date = todayDateInputValue()
     setInvoiceDate(date)
     setDueDate(plusDays(date, Number(selection.payment_terms_days) || 0))
     setDescription(`Placement fee - ${selection.candidate_name} - ${selection.job_title}`)
@@ -135,7 +149,6 @@ export default function AdminCreateInvoicePage() {
     }
     setSaving(true)
     setError('')
-    setMessage('')
     try {
       const result = await workspaceApi.createAdminInvoice({
         invoiceNumber,
@@ -146,8 +159,8 @@ export default function AdminCreateInvoicePage() {
         unitPrice: Number(unitPrice),
         taxRate: Number(taxRate),
       })
-      setMessage(result.message)
-      setInvoiceNumber('')
+      showToast(result.message)
+      void loadInvoiceNumberSuggestion()
       setUnitPrice('')
       setTaxRate('0')
       setDescription('')
@@ -164,10 +177,9 @@ export default function AdminCreateInvoicePage() {
     if (!window.confirm(`Issue invoice ${invoice.invoice_number} to ${invoice.company_name}?`)) return
     setIssuingId(invoice.invoice_id)
     setError('')
-    setMessage('')
     try {
       const result = await workspaceApi.issueAdminInvoice(invoice.invoice_id)
-      setMessage(result.message)
+      showToast(result.message)
       await loadData()
     } catch (issueError) {
       setError(issueError instanceof Error ? issueError.message : 'Unable to issue this invoice.')
@@ -193,7 +205,6 @@ export default function AdminCreateInvoicePage() {
       </div>
 
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="invoice-success-banner" role="status"><CheckCircle2 size={16} />{message}</div>}
 
       <section className="metric-grid invoice-metrics" aria-label="Invoice overview">
         <article className="metric-card">
@@ -257,7 +268,17 @@ export default function AdminCreateInvoicePage() {
             </label>
             <label className="form-field">
               <span>Invoice number *</span>
-              <input required maxLength={60} value={invoiceNumber} onChange={(event) => setInvoiceNumber(event.target.value)} />
+              <input
+                required
+                maxLength={60}
+                value={invoiceNumber}
+                onChange={(event) => setInvoiceNumber(event.target.value)}
+                disabled={invoiceNumberLoading}
+              />
+              <small>
+                This suggested number is for the draft and can be edited before creation.
+                {invoiceNumberSuggestionError ? ` ${invoiceNumberSuggestionError} Enter a number manually.` : ''}
+              </small>
             </label>
             <label className="form-field">
               <span>Invoice date *</span>
@@ -304,7 +325,7 @@ export default function AdminCreateInvoicePage() {
             ) : (
               <p className="invoice-preview-hint">Enter a valid fee and tax rate to preview the invoice total.</p>
             )}
-            <button type="submit" className="btn btn-primary" disabled={saving || loading || selections.length === 0}>
+            <button type="submit" className="btn btn-primary" disabled={saving || loading || invoiceNumberLoading || selections.length === 0}>
               <FilePlus2 size={15} /> {saving ? 'Creating draft…' : 'Create draft invoice'}
             </button>
           </div>

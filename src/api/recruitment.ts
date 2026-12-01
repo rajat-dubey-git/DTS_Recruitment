@@ -1,7 +1,9 @@
 import {
   Candidate,
   CustomerSharedCandidate,
+  CustomerSharedCandidateDetails,
   RecruiterApplication,
+  RecruiterApplicationDetails,
   RecruiterCandidateDetails,
   RecruiterInterview,
   RecruiterRequirement,
@@ -74,7 +76,7 @@ export async function submitCandidateToRequirement(payload: {
   candidateId: number
   requirementId: number
   consentConfirmed: boolean
-}): Promise<{ applicationId: number; message: string; emailSent?: boolean; emailWarning?: string }> {
+}): Promise<{ applicationId: number; sharedWithCustomer: boolean; message: string; emailSent?: boolean; emailWarning?: string }> {
   const res = await fetch(`${API_BASE}/recruiter/submissions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -88,6 +90,14 @@ export async function fetchRecruiterApplications(search?: string): Promise<{ app
   const searchParams = new URLSearchParams()
   if (search?.trim()) searchParams.set('search', search.trim())
   const res = await fetch(`${API_BASE}/recruiter/applications?${searchParams.toString()}`, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+  })
+  return handleResponse(res)
+}
+
+export async function fetchRecruiterApplicationDetails(applicationId: number): Promise<RecruiterApplicationDetails> {
+  const res = await fetch(`${API_BASE}/recruiter/applications/${applicationId}`, {
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
   })
@@ -157,6 +167,17 @@ export async function createResumeShare(applicationId: number): Promise<{ shareI
 
 export async function fetchCustomerSharedCandidates(): Promise<{ candidates: CustomerSharedCandidate[] }> {
   const res = await fetch(`${API_BASE}/customer/candidates`, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    cache: 'no-store',
+  })
+  return handleResponse(res)
+}
+
+export async function fetchCustomerSharedCandidateDetails(
+  shareId: number,
+): Promise<CustomerSharedCandidateDetails> {
+  const res = await fetch(`${API_BASE}/customer/candidates/${shareId}`, {
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
   })

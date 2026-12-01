@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   createCustomerResumeShare,
+  isResumeDocumentShareable,
   shareEligibleCandidateApplications,
 } from '../src/recruiter/resume-sharing.service.js'
 
@@ -10,6 +11,9 @@ function createConnection({
   candidateSource = 'RECRUITER_ADDED',
   uploaderRole = 'RECRUITER',
   activeShareId = null,
+  hasActiveConsent = true,
+  verificationStatus = 'PENDING',
+  malwareScanStatus = 'PENDING',
 } = {}) {
   const statements = []
   return {
@@ -22,11 +26,15 @@ function createConnection({
           requirement_id: 23,
           candidate_id: 31,
           recruiter_id: 41,
+          requirement_number: 'REQ-2026-001',
+          job_title: 'Recruitment consultant',
           customer_id: 51,
           candidate_source: candidateSource,
         }], []]
       }
-      if (query.includes('FROM candidate_consents')) return [[{ candidate_consent_id: 1 }], []]
+      if (query.includes('FROM candidate_consents')) {
+        return [hasActiveConsent ? [{ candidate_consent_id: 1 }] : [], []]
+      }
       if (query.includes('SELECT cc.contact_id')) return [[{ contact_id: 61 }], []]
       if (query.includes('FROM candidate_documents')) {
         if (hasVerifiedResume) {
@@ -40,8 +48,8 @@ function createConnection({
         }
         return [[{
           document_id: 71,
-          verification_status: 'PENDING',
-          malware_scan_status: 'PENDING',
+          verification_status: verificationStatus,
+          malware_scan_status: malwareScanStatus,
           candidate_source: candidateSource,
           uploaded_by_role: uploaderRole,
         }], []]
@@ -65,7 +73,10 @@ test('shares an eligible submitted candidate and notifies the customer', async (
 
   assert.deepEqual(result, { shareId: 81, alreadyShared: false })
   assert.ok(connection.statements.some(({ query }) => query.startsWith('INSERT INTO resume_share_events')))
-  assert.ok(connection.statements.some(({ query }) => query.startsWith('INSERT INTO notifications')))
+  const notification = connection.statements.find(({ query }) => query.startsWith('INSERT INTO notifications'))
+  assert.equal(notification.values[4], '/app/my-requirements')
+  assert.match(notification.values[2], /REQ-2026-001/)
+  assert.match(notification.values[3], /Recruitment consultant/)
 })
 
 test('shares recruiter-uploaded resumes immediately without claiming they were scanned', async () => {
@@ -79,7 +90,7 @@ test('shares recruiter-uploaded resumes immediately without claiming they were s
   assert.equal(connection.statements.some(({ query }) => query.startsWith('UPDATE candidate_documents')), false)
 })
 
-test('does not share other pending resumes until verified and security-cleared', async () => {
+test('shares other pending resumes immediately when active candidate consent exists', async () => {
   const connection = createConnection({
     hasVerifiedResume: false,
     candidateSource: 'PORTAL',
@@ -88,9 +99,65 @@ test('does not share other pending resumes until verified and security-cleared',
 
   const result = await createCustomerResumeShare(connection, 17, 41)
 
+  assert.deepEqual(result, { shareId: 81, alreadyShared: false })
+  assert.ok(connection.statements.some(({ query }) => query.startsWith('INSERT INTO resume_shares')))
+})
+
+test('does not share a pending resume without active candidate consent', async () => {
+  const connection = createConnection({
+    hasVerifiedResume: false,
+    candidateSource: 'PORTAL',
+    uploaderRole: 'CUSTOMER',
+    hasActiveConsent: false,
+  })
+
+  const result = await createCustomerResumeShare(connection, 17, 41)
+
   assert.equal(result.shareId, null)
-  assert.match(result.reason, /verification and a clean security scan/)
+  assert.match(result.reason, /Active candidate consent is required/)
   assert.equal(connection.statements.some(({ query }) => query.startsWith('INSERT INTO resume_shares')), false)
+})
+
+test('does not share rejected or failed resumes even when consent is active', async () => {
+  const connection = createConnection({
+    hasVerifiedResume: false,
+    candidateSource: 'PORTAL',
+    uploaderRole: 'CUSTOMER',
+    verificationStatus: 'REJECTED',
+    malwareScanStatus: 'ERROR',
+  })
+
+  const result = await createCustomerResumeShare(connection, 17, 41)
+
+  assert.equal(result.shareId, null)
+  assert.match(result.reason, /verification or security scanning failed/)
+  assert.equal(connection.statements.some(({ query }) => query.startsWith('INSERT INTO resume_shares')), false)
+})
+
+test('pending resumes require the consent-aware sharing path', () => {
+  const pendingResume = {
+    verification_status: 'PENDING',
+    malware_scan_status: 'PENDING',
+    candidate_source: 'PORTAL',
+    uploaded_by_role: 'CUSTOMER',
+  }
+
+  assert.equal(isResumeDocumentShareable(pendingResume), false)
+  assert.equal(isResumeDocumentShareable(pendingResume, { allowPendingWithConsent: true }), true)
+  assert.equal(isResumeDocumentShareable({
+    ...pendingResume,
+    verification_status: 'PENDING',
+    malware_scan_status: 'CLEAN',
+  }, { allowPendingWithConsent: true }), true)
+  assert.equal(isResumeDocumentShareable({
+    ...pendingResume,
+    verification_status: 'VERIFIED',
+    malware_scan_status: 'PENDING',
+  }, { allowPendingWithConsent: true }), true)
+  assert.equal(isResumeDocumentShareable({
+    ...pendingResume,
+    verification_status: 'REJECTED',
+  }, { allowPendingWithConsent: true }), false)
 })
 
 test('reuses an active share instead of creating duplicates', async () => {

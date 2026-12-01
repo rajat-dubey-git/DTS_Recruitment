@@ -76,6 +76,7 @@ import RecruiterInterviewsPage from './pages/RecruiterInterviewsPage'
 import CustomerCandidatesPage from './pages/CustomerCandidatesPage'
 import CustomerJobProfilesPage from './pages/CustomerJobProfilesPage'
 import CustomerRequirementsPage from './pages/CustomerRequirementsPage'
+import CustomerRequirementDetailPage from './pages/CustomerRequirementDetailPage'
 import CustomerRecruitersPage from './pages/CustomerRecruitersPage'
 import CustomerInterviewsPage from './pages/CustomerInterviewsPage'
 import CustomerInvoicesPage from './pages/CustomerInvoicesPage'
@@ -86,6 +87,7 @@ import CandidateApplicationsPage from './pages/CandidateApplicationsPage'
 import CandidateOffersPage from './pages/CandidateOffersPage'
 import CandidateRequirementsPage from './pages/CandidateRequirementsPage'
 import RequirementIntakePage from './pages/RequirementIntakePage'
+import UserRequestsPage from './pages/UserRequestsPage'
 import CandidateRoute from './routes/CandidateRoute'
 import { useAuth } from './context/AuthContext'
 import AdminRoute from './routes/AdminRoute'
@@ -110,6 +112,7 @@ export default function App() {
         <Route element={<AppLayout />}>
           <Route path="/app" element={<Navigate to="/app/dashboard" replace />} />
           <Route path="/app/dashboard" element={<RoleDashboardPage />} />
+          <Route path="/app/user-requests" element={<UserRequestsPage />} />
 
           <Route element={<AdminRoute />}>
             <Route path="/app/admin" element={<Navigate to="/app/admin/customers" replace />} />
@@ -117,16 +120,20 @@ export default function App() {
             <Route path="/app/admin/create-invoice" element={<AdminCreateInvoicePage />} />
             <Route path="/app/admin/invoices" element={<AdminInvoicesPage />} />
             <Route path="/app/admin/offers" element={<AdminOffersPage />} />
+            <Route path="/app/admin/user-requests" element={<UserRequestsPage />} />
             <Route path="/app/admin/:module" element={<AdminWorkspacePage />} />
             <Route path="/app/admin/agreements/:agreementId/review" element={<AdminAgreementReviewPage />} />
           </Route>
 
           <Route element={<CustomerRoute />}>
             <Route path="/app/agreements" element={<CustomerAgreementsPage mode="agreements" />} />
+            <Route path="/app/agreements/:agreementId" element={<CustomerAgreementsPage mode="agreements" />} />
             <Route path="/app/create-service" element={<CustomerAgreementsPage mode="create-service" />} />
             <Route path="/app/candidates" element={<CustomerCandidatesPage />} />
             <Route path="/app/job-profiles" element={<CustomerJobProfilesPage />} />
             <Route path="/app/my-requirements" element={<CustomerRequirementsPage />} />
+            <Route path="/app/my-requirements/request/:intakeId" element={<CustomerRequirementDetailPage />} />
+            <Route path="/app/my-requirements/:requirementId" element={<CustomerRequirementDetailPage />} />
             <Route path="/app/recruiters" element={<CustomerRecruitersPage />} />
             <Route path="/app/interviews" element={<CustomerInterviewsPage />} />
             <Route path="/app/invoices" element={<CustomerInvoicesPage />} />

@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { workspaceApi } from '../../api/workspace'
-import type { AdminModule, CreatableModule, WorkspaceRecord } from '../../api/workspace'
+import type {
+  AdminModule,
+  CreatableModule,
+  InvitationResult,
+  ReferenceCodeEntity,
+  WorkspaceRecord,
+} from '../../api/workspace'
 
 type Props = {
   module: CreatableModule
@@ -10,18 +16,52 @@ type Props = {
 }
 
 type Option = { value: string; label: string }
+type CustomerContactType = 'HIRING' | 'BILLING' | 'SIGNATORY' | 'TECHNICAL' | 'OTHER'
+
 type Field = {
   name: string
   label: string
-  type?: 'text' | 'number' | 'date' | 'email' | 'textarea' | 'select' | 'checkbox'
+  type?: 'text' | 'number' | 'date' | 'email' | 'tel' | 'textarea' | 'select' | 'checkbox'
   required?: boolean
   maxLength?: number
+  pattern?: string
   min?: number
   max?: number
   step?: number
   defaultValue?: string
   options?: Option[]
   multiple?: boolean
+  section?: string
+}
+
+type CustomerContactDetails = {
+  fullName: string
+  email: string
+  mobile: string
+  designation: string
+  contactType: CustomerContactType
+}
+
+type CreatedCustomer = {
+  id: number
+  contact: CustomerContactDetails
+  invitation: InvitationResult | null
+}
+
+const referenceCodeFields: Partial<Record<CreatableModule, string>> = {
+  customers: 'customerCode',
+  'service-types': 'serviceCode',
+  'job-profiles': 'profileCode',
+  agreements: 'agreementNumber',
+  'service-orders': 'orderNumber',
+}
+
+const referenceCodeEntities: Partial<Record<CreatableModule, ReferenceCodeEntity>> = {
+  customers: 'customers',
+  'service-types': 'service-types',
+  'job-profiles': 'job-profiles',
+  agreements: 'agreements',
+  'service-orders': 'service-orders',
 }
 
 const moduleLabels: Record<CreatableModule, string> = {
@@ -82,13 +122,50 @@ function getFields(module: CreatableModule, options: Record<string, Option[]>): 
   switch (module) {
     case 'customers':
       return [
-        { name: 'customerCode', label: 'Customer code', required: true, maxLength: 30 },
-        { name: 'companyName', label: 'Company name', required: true, maxLength: 200 },
-        { name: 'industry', label: 'Industry', maxLength: 100 },
-        { name: 'gstin', label: 'GSTIN', maxLength: 15 },
-        { name: 'pan', label: 'PAN', maxLength: 10 },
-        { name: 'paymentTermsDays', label: 'Payment terms (days)', type: 'number', min: 0, max: 365, step: 1, defaultValue: '30' },
-        { name: 'status', label: 'Status', type: 'select', required: true, defaultValue: 'PROSPECT', options: staticOptions.customerStatus },
+        { name: 'customerCode', label: 'Customer code', required: true, maxLength: 30, section: 'Customer details' },
+        { name: 'companyName', label: 'Company name', required: true, maxLength: 200, section: 'Customer details' },
+        { name: 'industry', label: 'Industry', maxLength: 100, section: 'Customer details' },
+        { name: 'gstin', label: 'GSTIN', maxLength: 15, section: 'Customer details' },
+        { name: 'pan', label: 'PAN', maxLength: 10, section: 'Customer details' },
+        { name: 'paymentTermsDays', label: 'Payment terms (days)', type: 'number', min: 0, max: 365, step: 1, defaultValue: '30', section: 'Customer details' },
+        { name: 'status', label: 'Status', type: 'select', required: true, defaultValue: 'PROSPECT', options: staticOptions.customerStatus, section: 'Customer details' },
+        { name: 'contactFullName', label: 'Contact name', required: true, maxLength: 100, section: 'Primary contact' },
+        { name: 'contactEmail', label: 'Contact email', type: 'email', required: true, maxLength: 150, section: 'Primary contact' },
+        { name: 'contactMobile', label: 'Contact phone', type: 'tel', maxLength: 16, pattern: '\\+?[0-9]{7,15}', section: 'Primary contact' },
+        { name: 'contactDesignation', label: 'Designation', maxLength: 100, section: 'Primary contact' },
+        {
+          name: 'contactType',
+          label: 'Contact type',
+          type: 'select',
+          required: true,
+          defaultValue: 'HIRING',
+          options: [
+            { value: 'HIRING', label: 'Hiring' },
+            { value: 'BILLING', label: 'Billing' },
+            { value: 'SIGNATORY', label: 'Signatory' },
+            { value: 'TECHNICAL', label: 'Technical' },
+            { value: 'OTHER', label: 'Other' },
+          ],
+          section: 'Primary contact',
+        },
+        {
+          name: 'addressType',
+          label: 'Address type',
+          type: 'select',
+          required: true,
+          defaultValue: 'REGISTERED',
+          options: [
+            { value: 'REGISTERED', label: 'Registered' },
+            { value: 'BILLING', label: 'Billing' },
+            { value: 'SITE', label: 'Site' },
+            { value: 'OTHER', label: 'Other' },
+          ],
+          section: 'Address',
+        },
+        { name: 'addressLine', label: 'Address line', required: true, maxLength: 255, section: 'Address' },
+        { name: 'city', label: 'City', required: true, maxLength: 100, section: 'Address' },
+        { name: 'state', label: 'State', maxLength: 100, section: 'Address' },
+        { name: 'postalCode', label: 'Postal code', maxLength: 10, section: 'Address' },
       ]
     case 'skills':
       return [
@@ -168,6 +245,10 @@ export default function WorkspaceCreateDialog({ module, onClose, onSaved }: Prop
   const [loadingOptions, setLoadingOptions] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [createdCustomer, setCreatedCustomer] = useState<CreatedCustomer | null>(null)
+  const [codeSuggestion, setCodeSuggestion] = useState('')
+  const [codeLoading, setCodeLoading] = useState(false)
+  const [codeSuggestionError, setCodeSuggestionError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -217,7 +298,73 @@ export default function WorkspaceCreateDialog({ module, onClose, onSaved }: Prop
     return () => { active = false }
   }, [module])
 
+  useEffect(() => {
+    let active = true
+    const entity = referenceCodeEntities[module]
+    const field = referenceCodeFields[module]
+    setCodeSuggestion('')
+    setCodeSuggestionError('')
+
+    if (!entity || !field) {
+      setCodeLoading(false)
+      return
+    }
+
+    setCodeLoading(true)
+    workspaceApi.nextReferenceCode(entity)
+      .then(({ code }) => {
+        if (active) setCodeSuggestion(code)
+      })
+      .catch((codeError: unknown) => {
+        if (active) {
+          setCodeSuggestionError(
+            codeError instanceof Error ? codeError.message : 'Unable to generate a reference code.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setCodeLoading(false)
+      })
+
+    return () => { active = false }
+  }, [module])
+
   const fields = getFields(module, options)
+  const fieldGroups = fields.reduce<Array<{ title?: string; fields: Field[] }>>((groups, field) => {
+    const currentGroup = groups[groups.length - 1]
+    if (currentGroup && currentGroup.title === field.section) {
+      currentGroup.fields.push(field)
+    } else {
+      groups.push({ title: field.section, fields: [field] })
+    }
+    return groups
+  }, [])
+
+  const sendCustomerInvitation = async (customer: CreatedCustomer) => {
+    setBusy(true)
+    setError('')
+    try {
+      const invitation = await workspaceApi.inviteUser({
+        fullName: customer.contact.fullName,
+        email: customer.contact.email,
+        mobile: customer.contact.mobile,
+        role: 'CUSTOMER',
+        customerId: customer.id,
+        designation: customer.contact.designation,
+        contactType: customer.contact.contactType,
+        isPrimary: true,
+      })
+      setCreatedCustomer({ ...customer, invitation })
+    } catch (inviteError) {
+      setError(
+        `Customer and address were saved, but the contact invitation failed: ${
+          inviteError instanceof Error ? inviteError.message : 'Unable to create the account invitation.'
+        }`,
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -236,8 +383,37 @@ export default function WorkspaceCreateDialog({ module, onClose, onSaved }: Prop
     }
 
     try {
-      await workspaceApi.createRecord(module, values)
-      onSaved()
+      const selectedContactType = (['HIRING', 'BILLING', 'SIGNATORY', 'TECHNICAL', 'OTHER'] as const)
+        .find((type) => type === values.contactType)
+      if (module === 'customers' && !selectedContactType) {
+        throw new Error('Select a valid customer contact type.')
+      }
+
+      const created = await workspaceApi.createRecord(module, values)
+      if (module === 'customers') {
+        const customerId = Number(created.customerId)
+        const contact: CustomerContactDetails = {
+          fullName: String(values.contactFullName ?? ''),
+          email: String(values.contactEmail ?? ''),
+          mobile: String(values.contactMobile ?? ''),
+          designation: String(values.contactDesignation ?? ''),
+          contactType: selectedContactType ?? 'HIRING',
+        }
+        const hasValidId = Number.isSafeInteger(customerId) && customerId > 0
+        const customer: CreatedCustomer = {
+          id: hasValidId ? customerId : 0,
+          contact,
+          invitation: null,
+        }
+        setCreatedCustomer(customer)
+        if (!hasValidId) {
+          setError('Customer and address were saved, but the customer ID was not returned. Contact support before retrying.')
+          return
+        }
+        await sendCustomerInvitation(customer)
+      } else {
+        onSaved()
+      }
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Unable to create this record.')
     } finally {
@@ -245,72 +421,129 @@ export default function WorkspaceCreateDialog({ module, onClose, onSaved }: Prop
     }
   }
 
+  const closeDialog = () => {
+    if (createdCustomer) onSaved()
+    else onClose()
+  }
+
   return (
     <div className="customer-modal-overlay">
       <div className="customer-modal" role="dialog" aria-modal="true" aria-labelledby="create-record-title">
         <div className="customer-modal-heading">
           <div>
-            <h2 id="create-record-title">Create {moduleLabels[module]}</h2>
-            <p>Save a validated record to the recruitment database.</p>
+            <h2 id="create-record-title">{createdCustomer ? 'Customer created' : `Create ${moduleLabels[module]}`}</h2>
+            <p>{createdCustomer ? 'Customer details and address are saved.' : 'Save a validated record to the recruitment database.'}</p>
           </div>
-          <button type="button" className="customer-modal-close" onClick={onClose} aria-label="Close">×</button>
+          <button type="button" className="customer-modal-close" onClick={closeDialog} aria-label="Close">×</button>
         </div>
-        {loadingOptions && <p className="database-read-only">Loading related records…</p>}
-        <form onSubmit={(event) => void submit(event)}>
-          {fields.map((field) => (
-            <label key={field.name} className={field.type === 'checkbox' ? 'database-checkbox-field' : undefined}>
-              {field.type === 'checkbox' ? (
-                <>
-                  <input type="checkbox" name={field.name} />
-                  {field.label}
-                </>
-              ) : (
-                <>
-                  {field.label}{field.required ? ' *' : ''}
-                  {field.type === 'textarea' ? (
-                    <textarea name={field.name} required={field.required} maxLength={field.maxLength} rows={4} />
-                  ) : field.type === 'select' ? (
-                    <select
-                      name={field.name}
-                      required={field.required}
-                      multiple={field.multiple}
-                      defaultValue={field.multiple ? [] : field.defaultValue ?? ''}
-                      size={field.multiple ? 4 : undefined}
-                    >
-                      {!field.multiple && <option value="">Select…</option>}
-                      {(field.options ?? []).map((option) => (
-                        <option key={option.value} value={option.value}>{option.label}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      name={field.name}
-                      type={field.type ?? 'text'}
-                      required={field.required}
-                      maxLength={field.maxLength}
-                      min={field.min}
-                      max={field.max}
-                      step={field.step}
-                      defaultValue={field.defaultValue}
-                    />
-                  )}
-                  {field.multiple && <small>Hold Ctrl (Windows) or Command (Mac) to select multiple skills.</small>}
-                </>
-              )}
-            </label>
-          ))}
-          {error && <div className="customer-form-error" role="alert">{error}</div>}
-          <div className="customer-modal-actions">
-            <button type="button" className="btn btn-outline" onClick={onClose}>Cancel</button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={busy || loadingOptions || fields.some((field) => field.type === 'select' && field.required && !(field.options?.length))}
-            >
-              {busy ? 'Saving…' : `Create ${moduleLabels[module]}`}
-            </button>
-          </div>
-        </form>
+        {createdCustomer ? (
+          <>
+            {createdCustomer.invitation ? (
+              <div className="database-read-only" role="status">
+                {createdCustomer.invitation.invitationUrl ? (
+                  <>
+                    <p>Share this invitation link with {createdCustomer.contact.email}:</p>
+                    <a href={createdCustomer.invitation.invitationUrl}>{createdCustomer.invitation.invitationUrl}</a>
+                  </>
+                ) : (
+                  <p>A customer portal invitation was sent to {createdCustomer.contact.email}.</p>
+                )}
+              </div>
+            ) : (
+              <>
+                {busy && !error && <p className="database-read-only">Sending the primary contact invitation…</p>}
+                {error && <div className="customer-form-error" role="alert">{error}</div>}
+                <div className="customer-modal-actions">
+                  <button type="button" className="btn btn-outline" onClick={() => void sendCustomerInvitation(createdCustomer)} disabled={busy || createdCustomer.id < 1}>
+                    {busy ? 'Sending…' : 'Retry invitation'}
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={onSaved} disabled={busy}>Finish</button>
+                </div>
+              </>
+            )}
+            {createdCustomer.invitation && (
+              <div className="customer-modal-actions">
+                <button type="button" className="btn btn-primary" onClick={onSaved}>Finish</button>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {loadingOptions && <p className="database-read-only">Loading related records…</p>}
+            <form onSubmit={(event) => void submit(event)}>
+              {fieldGroups.map((group) => (
+                <div key={group.title ?? group.fields[0].name}>
+                  {group.title && <h3 style={{ fontSize: '12px', margin: '15px 0 10px' }}>{group.title}</h3>}
+                  {group.fields.map((field) => {
+                    const isReferenceCode = referenceCodeFields[module] === field.name
+                    return (
+                      <label key={field.name} className={field.type === 'checkbox' ? 'database-checkbox-field' : undefined}>
+                        {field.type === 'checkbox' ? (
+                          <>
+                            <input type="checkbox" name={field.name} />
+                            {field.label}
+                          </>
+                        ) : (
+                          <>
+                            {field.label}{field.required ? ' *' : ''}
+                            {field.type === 'textarea' ? (
+                              <textarea name={field.name} required={field.required} maxLength={field.maxLength} rows={4} />
+                            ) : field.type === 'select' ? (
+                              <select
+                                name={field.name}
+                                required={field.required}
+                                multiple={field.multiple}
+                                defaultValue={field.multiple ? [] : field.defaultValue ?? ''}
+                                size={field.multiple ? 4 : undefined}
+                              >
+                                {!field.multiple && <option value="">Select…</option>}
+                                {(field.options ?? []).map((option) => (
+                                  <option key={option.value} value={option.value}>{option.label}</option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                name={field.name}
+                                type={field.type ?? 'text'}
+                                value={isReferenceCode ? codeSuggestion : undefined}
+                                onChange={isReferenceCode ? (event) => setCodeSuggestion(event.target.value) : undefined}
+                                required={field.required}
+                                disabled={isReferenceCode && codeLoading}
+                                maxLength={field.maxLength}
+                                pattern={field.pattern}
+                                min={field.min}
+                                max={field.max}
+                                step={field.step}
+                                defaultValue={field.defaultValue}
+                              />
+                            )}
+                            {isReferenceCode && codeSuggestionError && (
+                              <small role="alert">
+                                {codeSuggestionError} Enter a code manually.
+                              </small>
+                            )}
+                            {field.multiple && <small>Hold Ctrl (Windows) or Command (Mac) to select multiple skills.</small>}
+                          </>
+                        )}
+                      </label>
+                    )
+                  })}
+                </div>
+              ))}
+              {error && <div className="customer-form-error" role="alert">{error}</div>}
+              <div className="customer-modal-actions">
+                <button type="button" className="btn btn-outline" onClick={closeDialog}>Cancel</button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={busy || codeLoading || loadingOptions || fields.some((field) => field.type === 'select' && field.required && !(field.options?.length))}
+                >
+                  {busy ? 'Saving…' : `Create ${moduleLabels[module]}`}
+                </button>
+              </div>
+            </form>
+          </>
+        )}
       </div>
     </div>
   )

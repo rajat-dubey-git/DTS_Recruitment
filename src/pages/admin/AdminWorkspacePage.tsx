@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Edit2, FileText, Filter, Mail, Plus, Search, Trash2, UserRoundPlus } from 'lucide-react'
+import { Edit2, FileText, Filter, Plus, Search, Trash2, UserRoundPlus } from 'lucide-react'
 import { workspaceApi } from '../../api/workspace'
 import type {
   AdminModule,
   CreatableModule,
   InvitationResult,
   InvitationRole,
-  RequirementIntakeResult,
   WorkspaceRecord,
 } from '../../api/workspace'
 import RequirementConversionDialog from './RequirementConversionDialog'
@@ -18,6 +17,7 @@ import WorkspaceEditDialog from './WorkspaceEditDialog'
 import AgreementSampleTemplateModal from '../../components/AgreementSampleTemplateModal'
 import PaginationControls from '../../components/PaginationControls'
 import { useToast } from '../../context/ToastContext'
+import { formatDate, formatDateTime } from '../../utils/dateTime'
 
 const PAGE_SIZE = 10
 const CUSTOMER_OPTION_PAGE_SIZE = 100
@@ -31,15 +31,19 @@ const moduleConfig: Record<AdminModule, {
   title: string
   description: string
   inviteLabel: string | null
-  columns: Array<{ key: string; label: string; enumFilterKey?: string }>
+  columns: Array<{ key: string; label: string; enumFilterKey?: string; dateFilterKey?: string }>
 }> = {
   customers: {
     title: 'Customers',
-    description: 'Customer companies and their account status.',
+    description: 'Customer companies, contact details and address.',
     inviteLabel: null,
     columns: [
       { key: 'customer_code', label: 'Code' },
       { key: 'company_name', label: 'Company' },
+      { key: 'contact_name', label: 'Contact' },
+      { key: 'contact_email', label: 'Contact email' },
+      { key: 'contact_mobile', label: 'Contact phone' },
+      { key: 'address', label: 'Address' },
       { key: 'industry', label: 'Industry' },
       { key: 'status', label: 'Status', enumFilterKey: 'status' },
       { key: 'payment_terms_days', label: 'Payment terms (days)' },
@@ -50,7 +54,7 @@ const moduleConfig: Record<AdminModule, {
     description: 'Registered, billing and service addresses for customer companies.',
     inviteLabel: null,
     columns: [
-      { key: 'company_name', label: 'Company' },
+      { key: 'company_name', label: 'Company', enumFilterKey: 'c.company_name' },
       { key: 'address_type', label: 'Type', enumFilterKey: 'ca.address_type' },
       { key: 'address_line', label: 'Address' },
       { key: 'city', label: 'City' },
@@ -64,7 +68,7 @@ const moduleConfig: Record<AdminModule, {
     description: 'Contacts associated with customer companies.',
     inviteLabel: null,
     columns: [
-      { key: 'company_name', label: 'Company' },
+      { key: 'company_name', label: 'Company', enumFilterKey: 'c.company_name' },
       { key: 'full_name', label: 'Name' },
       { key: 'email', label: 'Email' },
       { key: 'designation', label: 'Designation' },
@@ -94,7 +98,7 @@ const moduleConfig: Record<AdminModule, {
       { key: 'mobile', label: 'Mobile' },
       { key: 'role', label: 'Role', enumFilterKey: 'u.role' },
       { key: 'candidate_profile_status', label: 'Candidate profile' },
-      { key: 'customer_company', label: 'Customer' },
+      { key: 'customer_company', label: 'Customer', enumFilterKey: 'u.customer_company' },
       { key: 'status', label: 'Status', enumFilterKey: 'u.status' },
       { key: 'last_login_at', label: 'Last sign in' },
     ],
@@ -120,14 +124,15 @@ const moduleConfig: Record<AdminModule, {
   },
   'job-profiles': {
     title: 'Job Profiles',
-    description: 'Configured job profiles and experience ranges.',
+    description: 'Configured job profiles, experience ranges and open requirement headcount.',
     inviteLabel: null,
     columns: [
       { key: 'profile_code', label: 'Code' },
       { key: 'profile_name', label: 'Profile' },
-      { key: 'category', label: 'Category' },
+      { key: 'category', label: 'Category', enumFilterKey: 'category' },
       { key: 'default_experience_min', label: 'Min. experience' },
       { key: 'default_experience_max', label: 'Max. experience' },
+      { key: 'headcount', label: 'Open headcount' },
       { key: 'status', label: 'Status', enumFilterKey: 'status' },
     ],
   },
@@ -137,12 +142,13 @@ const moduleConfig: Record<AdminModule, {
     inviteLabel: null,
     columns: [
       { key: 'agreement_number', label: 'Agreement' },
-      { key: 'company_name', label: 'Customer company' },
+      { key: 'company_name', label: 'Customer company', enumFilterKey: 'c.company_name' },
       { key: 'title', label: 'Title' },
-      { key: 'status', label: 'Status', enumFilterKey: 'a.status' },
-      { key: 'effective_date', label: 'Effective date' },
-      { key: 'expiry_date', label: 'Expiry date' },
-      { key: 'signed_date', label: 'Signed date' },
+      { key: 'headcount', label: 'Headcount' },
+      { key: 'status', label: 'Status', enumFilterKey: 'COALESCE(current_version.status, a.status)' },
+      { key: 'effective_date', label: 'Effective date', dateFilterKey: 'a.effective_date' },
+      { key: 'expiry_date', label: 'Expiry date', dateFilterKey: 'a.expiry_date' },
+      { key: 'signed_date', label: 'Signed date', dateFilterKey: 'a.signed_date' },
     ],
   },
   'rate-cards': {
@@ -151,7 +157,7 @@ const moduleConfig: Record<AdminModule, {
     inviteLabel: null,
     columns: [
       { key: 'agreement_number', label: 'Agreement' },
-      { key: 'company_name', label: 'Customer company' },
+      { key: 'company_name', label: 'Customer company', enumFilterKey: 'c.company_name' },
       { key: 'service_name', label: 'Service' },
       { key: 'profile_name', label: 'Job profile' },
       { key: 'fee_type', label: 'Fee type', enumFilterKey: 'rc.fee_type' },
@@ -169,7 +175,7 @@ const moduleConfig: Record<AdminModule, {
     columns: [
       { key: 'order_number', label: 'Order' },
       { key: 'agreement_number', label: 'Agreement' },
-      { key: 'company_name', label: 'Customer company' },
+      { key: 'company_name', label: 'Customer company', enumFilterKey: 'c.company_name' },
       { key: 'service_name', label: 'Service' },
       { key: 'title', label: 'Title' },
       { key: 'start_date', label: 'Start date' },
@@ -183,7 +189,7 @@ const moduleConfig: Record<AdminModule, {
     inviteLabel: null,
     columns: [
       { key: 'requirement_number', label: 'Requirement' },
-      { key: 'company_name', label: 'Customer company' },
+      { key: 'company_name', label: 'Customer company', enumFilterKey: 'c.company_name' },
       { key: 'job_title', label: 'Job title' },
       { key: 'profile_name', label: 'Job profile' },
       { key: 'headcount', label: 'Headcount' },
@@ -193,11 +199,11 @@ const moduleConfig: Record<AdminModule, {
     ],
   },
   'requirement-intakes': {
-    title: 'Customer Requests',
-    description: 'Customer-submitted hiring requests awaiting review and conversion.',
+    title: 'Requirement Intake Submissions',
+    description: 'Formal customer hiring requests awaiting review and conversion.',
     inviteLabel: null,
     columns: [
-      { key: 'company_name', label: 'Customer company' },
+      { key: 'company_name', label: 'Customer company', enumFilterKey: 'c.company_name' },
       { key: 'contact_name', label: 'Contact' },
       { key: 'email', label: 'Email' },
       { key: 'job_title', label: 'Requested job' },
@@ -233,9 +239,11 @@ const creatableModules = new Set<AdminModule>([
 
 function display(value: unknown) {
   if (value === null || value === undefined || value === '') return '—'
-  if (typeof value === 'string' && value.includes('T')) {
-    const date = new Date(value)
-    if (!Number.isNaN(date.getTime())) return date.toLocaleString()
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return formatDate(value)
+  }
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[ T]/.test(value)) {
+    return formatDateTime(value)
   }
   return String(value)
 }
@@ -268,10 +276,6 @@ export default function AdminWorkspacePage() {
   const [creating, setCreating] = useState(false)
   const [editingRecord, setEditingRecord] = useState<WorkspaceRecord | null>(null)
   const [showSampleTemplate, setShowSampleTemplate] = useState(false)
-  const [requestCustomer, setRequestCustomer] = useState<{ id: number; name: string } | null>(null)
-  const [requestBusy, setRequestBusy] = useState(false)
-  const [requestError, setRequestError] = useState('')
-  const [requestResult, setRequestResult] = useState<RequirementIntakeResult | null>(null)
   const [conversionIntakeId, setConversionIntakeId] = useState<number | null>(null)
   const [assignmentRequirement, setAssignmentRequirement] = useState<{ id: number; title: string } | null>(null)
   const [assignmentRecruiters, setAssignmentRecruiters] = useState<Array<{ user_id: number; full_name: string; email: string }>>([])
@@ -283,6 +287,8 @@ export default function AdminWorkspacePage() {
   const [customerRequests, setCustomerRequests] = useState<WorkspaceRecord[]>([])
   const [customerRequestsTotal, setCustomerRequestsTotal] = useState(0)
   const [customerRequestsOffset, setCustomerRequestsOffset] = useState(0)
+  const [customerRequestsCustomer, setCustomerRequestsCustomer] = useState('')
+  const [customerRequestsCustomerOptions, setCustomerRequestsCustomerOptions] = useState<string[]>([])
   const [customerRequestsLoading, setCustomerRequestsLoading] = useState(false)
   const [customerRequestsError, setCustomerRequestsError] = useState('')
 
@@ -419,6 +425,8 @@ export default function AdminWorkspacePage() {
       setCustomerRequests([])
       setCustomerRequestsTotal(0)
       setCustomerRequestsOffset(0)
+      setCustomerRequestsCustomer('')
+      setCustomerRequestsCustomerOptions([])
       setCustomerRequestsError('')
       setCustomerRequestsLoading(false)
       return
@@ -431,12 +439,16 @@ export default function AdminWorkspacePage() {
       limit: PAGE_SIZE,
       offset: customerRequestsOffset,
       search: '',
-      filterColumns: { 'i.status': 'SUBMITTED' },
+      filterColumns: {
+        'i.status': 'SUBMITTED',
+        ...(customerRequestsCustomer ? { 'c.company_name': customerRequestsCustomer } : {}),
+      },
     })
       .then((page) => {
         if (!active) return
         setCustomerRequests(page.rows)
         setCustomerRequestsTotal(page.total)
+        setCustomerRequestsCustomerOptions((page.filterOptions?.['c.company_name'] ?? []).map(String))
       })
       .catch((loadError: unknown) => {
         if (active) {
@@ -448,7 +460,7 @@ export default function AdminWorkspacePage() {
       })
 
     return () => { active = false }
-  }, [selectedModule, reloadKey, customerRequestsOffset])
+  }, [selectedModule, reloadKey, customerRequestsOffset, customerRequestsCustomer])
 
   const sendInvitation = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -602,22 +614,117 @@ export default function AdminWorkspacePage() {
           <section className="panel customer-table-panel">
             <div className="customer-toolbar">
               <div>
-                <h2>Customer requests awaiting review</h2>
+                <h2>Requirement intake submissions awaiting review</h2>
                 <p>Review submitted customer requests and map them to an approved service order to create a requirement.</p>
               </div>
-              <span className="agreement-status">{customerRequestsTotal} submitted</span>
+              <div className="flex flex-wrap items-end gap-2">
+                <span className="agreement-status">{customerRequestsTotal} submitted</span>
+              </div>
             </div>
             {customerRequestsError && <div className="form-error" role="alert">{customerRequestsError}</div>}
             {customerRequestsLoading ? (
               <div className="customer-empty">Loading customer requests…</div>
-            ) : customerRequests.length === 0 ? (
-              <div className="customer-empty">No submitted customer requests are awaiting review.</div>
             ) : (
               <div className="customer-table-wrapper">
                 <table className="customer-table">
                   <thead>
                     <tr>
-                      <th>Customer</th>
+                      <th>
+                        <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                          Customer
+                          <button
+                            type="button"
+                            className="workspace-filter-button"
+                            aria-label="Filter customer requests by customer"
+                            title={customerRequestsCustomer ? `Filtered by ${customerRequestsCustomer}` : 'Filter customer'}
+                            onClick={() => setOpenFilter((current) => current === 'customer-requests-company' ? null : 'customer-requests-company')}
+                            style={{
+                              border: 0,
+                              background: 'transparent',
+                              color: customerRequestsCustomer ? '#2563eb' : '#64748b',
+                              padding: 0,
+                              cursor: 'pointer',
+                              verticalAlign: 'middle',
+                            }}
+                          >
+                            <Filter size={12} />
+                          </button>
+                          {openFilter === 'customer-requests-company' && (
+                            <div
+                              role="group"
+                              aria-label="Customer request customer filter options"
+                              onClick={(event) => event.stopPropagation()}
+                              style={{
+                                position: 'absolute',
+                                zIndex: 30,
+                                top: '1.5rem',
+                                left: 0,
+                                minWidth: '155px',
+                                maxHeight: '240px',
+                                overflowY: 'auto',
+                                padding: '0.45rem',
+                                background: 'white',
+                                border: '1px solid #dbe3ef',
+                                borderRadius: '8px',
+                                boxShadow: '0 8px 24px #0f172a20',
+                              }}
+                            >
+                              <div style={{ display: 'grid', gap: '0.25rem' }}>
+                                <button
+                                  type="button"
+                                  aria-pressed={!customerRequestsCustomer}
+                                  onClick={() => {
+                                    setCustomerRequestsCustomer('')
+                                    setCustomerRequestsOffset(0)
+                                    setOpenFilter(null)
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    padding: '0.35rem 0.45rem',
+                                    border: 0,
+                                    borderRadius: '4px',
+                                    background: !customerRequestsCustomer ? '#eff6ff' : 'transparent',
+                                    color: '#334155',
+                                    fontSize: '11px',
+                                    textAlign: 'left',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  All customers
+                                </button>
+                                {customerRequestsCustomerOptions.map((customer) => (
+                                  <button
+                                    key={customer}
+                                    type="button"
+                                    aria-pressed={customerRequestsCustomer === customer}
+                                    onClick={() => {
+                                      setCustomerRequestsCustomer(customer)
+                                      setCustomerRequestsOffset(0)
+                                      setOpenFilter(null)
+                                    }}
+                                    style={{
+                                      width: '100%',
+                                      padding: '0.35rem 0.45rem',
+                                      border: 0,
+                                      borderRadius: '4px',
+                                      background: customerRequestsCustomer === customer ? '#eff6ff' : 'transparent',
+                                      color: customerRequestsCustomer === customer ? '#1d4ed8' : '#334155',
+                                      fontSize: '11px',
+                                      textAlign: 'left',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    {customer}
+                                  </button>
+                                ))}
+                                {customerRequestsCustomerOptions.length === 0 && (
+                                  <span className="text-xs text-slate-500">No customers available</span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </span>
+                      </th>
                       <th>Contact</th>
                       <th>Email</th>
                       <th>Requested job</th>
@@ -647,6 +754,15 @@ export default function AdminWorkspacePage() {
                         </td>
                       </tr>
                     ))}
+                    {customerRequests.length === 0 && (
+                      <tr>
+                        <td colSpan={7}>
+                          <div className="customer-empty">
+                            {customerRequestsCustomer ? 'No submitted requests match this customer.' : 'No submitted customer requests are awaiting review.'}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -673,6 +789,7 @@ export default function AdminWorkspacePage() {
                       <span style={{ position: 'relative', display: 'inline-flex', marginLeft: '0.35rem' }}>
                         <button
                           type="button"
+                          className="workspace-filter-button"
                           aria-label={`Filter ${column.label}`}
                           title={columnFilters[column.enumFilterKey] ? `Filtered by ${columnFilters[column.enumFilterKey]}` : `Filter ${column.label}`}
                           onClick={() => setOpenFilter((current) => current === column.enumFilterKey ? null : column.enumFilterKey!)}
@@ -685,7 +802,7 @@ export default function AdminWorkspacePage() {
                             verticalAlign: 'middle',
                           }}
                         >
-                          <Filter size={13} />
+                          <Filter size={12} />
                         </button>
                         {openFilter === column.enumFilterKey && (
                           <div
@@ -697,10 +814,10 @@ export default function AdminWorkspacePage() {
                               zIndex: 30,
                               top: '1.5rem',
                               left: 0,
-                              minWidth: '180px',
-                              maxHeight: '280px',
+                              minWidth: '155px',
+                              maxHeight: '240px',
                               overflowY: 'auto',
-                              padding: '0.65rem',
+                              padding: '0.45rem',
                               background: 'white',
                               border: '1px solid #dbe3ef',
                               borderRadius: '8px',
@@ -722,11 +839,12 @@ export default function AdminWorkspacePage() {
                                 }}
                                 style={{
                                   width: '100%',
-                                  padding: '0.4rem 0.5rem',
+                                  padding: '0.35rem 0.45rem',
                                   border: '0',
-                                  borderRadius: '5px',
+                                  borderRadius: '4px',
                                   background: !columnFilters[column.enumFilterKey] ? '#eff6ff' : 'transparent',
                                   color: '#334155',
+                                  fontSize: '11px',
                                   textAlign: 'left',
                                   cursor: 'pointer',
                                 }}
@@ -752,11 +870,12 @@ export default function AdminWorkspacePage() {
                                     }}
                                     style={{
                                       width: '100%',
-                                      padding: '0.4rem 0.5rem',
+                                      padding: '0.35rem 0.45rem',
                                       border: '0',
-                                      borderRadius: '5px',
+                                      borderRadius: '4px',
                                       background: selected ? '#eff6ff' : 'transparent',
                                       color: selected ? '#1d4ed8' : '#334155',
+                                      fontSize: '11px',
                                       textAlign: 'left',
                                       cursor: 'pointer',
                                     }}
@@ -773,9 +892,66 @@ export default function AdminWorkspacePage() {
                         )}
                       </span>
                     )}
+                    {column.dateFilterKey && (
+                      <span style={{ position: 'relative', display: 'inline-flex', marginLeft: '0.35rem' }}>
+                        <button
+                          type="button"
+                          className="workspace-filter-button"
+                          aria-label={`Filter ${column.label}`}
+                          title={columnFilters[column.dateFilterKey] ? `Filtered by ${columnFilters[column.dateFilterKey]}` : `Filter ${column.label}`}
+                          onClick={() => setOpenFilter((current) => current === column.dateFilterKey ? null : column.dateFilterKey!)}
+                          style={{
+                            border: 0,
+                            background: 'transparent',
+                            color: columnFilters[column.dateFilterKey] ? '#2563eb' : '#64748b',
+                            padding: 0,
+                            cursor: 'pointer',
+                            verticalAlign: 'middle',
+                          }}
+                        >
+                          <Filter size={12} />
+                        </button>
+                        {openFilter === column.dateFilterKey && (
+                          <div
+                            role="group"
+                            aria-label={`${column.label} filter`}
+                            onClick={(event) => event.stopPropagation()}
+                            style={{
+                              position: 'absolute',
+                              zIndex: 30,
+                              top: '1.5rem',
+                              left: 0,
+                              minWidth: '155px',
+                              padding: '0.45rem',
+                              background: 'white',
+                              border: '1px solid #dbe3ef',
+                              borderRadius: '8px',
+                              boxShadow: '0 8px 24px #0f172a20',
+                            }}
+                          >
+                            <input
+                              type="date"
+                              aria-label={column.label}
+                              value={columnFilters[column.dateFilterKey] ?? ''}
+                              onChange={(event) => {
+                                const value = event.target.value
+                                setColumnFilters((current) => {
+                                  const next = { ...current }
+                                  if (value) next[column.dateFilterKey!] = value
+                                  else delete next[column.dateFilterKey!]
+                                  return next
+                                })
+                                setOffset(0)
+                              }}
+                            />
+                          </div>
+                        )}
+                      </span>
+                    )}
                   </th>
                 ))}
-                <th>Actions</th>
+                <th>Edit</th>
+                <th>{selectedModule === 'requirements' ? 'Assign recruiter' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody>
@@ -790,17 +966,18 @@ export default function AdminWorkspacePage() {
                     <td key={column.key}>{display(row[column.key])}</td>
                   ))}
                   <td>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}
+                      onClick={() => setEditingRecord(row)}
+                      title="Edit this record (Admin Full Control)"
+                    >
+                      <Edit2 size={13} /> Edit
+                    </button>
+                  </td>
+                  <td>
                     <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}
-                        onClick={() => setEditingRecord(row)}
-                        title="Edit this record (Admin Full Control)"
-                      >
-                        <Edit2 size={13} /> Edit
-                      </button>
-
                       {selectedModule === 'customers' && (
                         <>
                           <button
@@ -818,21 +995,6 @@ export default function AdminWorkspacePage() {
                             }}
                           >
                             Invite contact
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-outline"
-                            style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}
-                            onClick={() => {
-                              setRequestCustomer({
-                                id: Number(row.customer_id),
-                                name: String(row.company_name ?? 'customer'),
-                              })
-                              setRequestError('')
-                              setRequestResult(null)
-                            }}
-                          >
-                            <Mail size={13} /> Request req
                           </button>
                         </>
                       )}
@@ -862,6 +1024,9 @@ export default function AdminWorkspacePage() {
                         >
                           <UserRoundPlus size={13} /> Assign recruiter
                         </button>
+                      )}
+                      {selectedModule === 'requirements' && !['APPROVED', 'OPEN'].includes(String(row.status)) && (
+                        <span className="text-sm text-slate-400">—</span>
                       )}
 
                       {selectedModule === 'service-orders' && (
@@ -907,12 +1072,12 @@ export default function AdminWorkspacePage() {
                 </tr>
               ))}
               {!loading && rows.length === 0 && (
-                <tr><td colSpan={config.columns.length + 1}>
+                <tr><td colSpan={config.columns.length + 2}>
                   <div className="customer-empty"><strong>No records found</strong><span>Change your search or filter criteria.</span></div>
                 </td></tr>
               )}
               {loading && (
-                <tr><td colSpan={config.columns.length + 1}>
+                <tr><td colSpan={config.columns.length + 2}>
                   <div className="customer-empty"><span>Loading records…</span></div>
                 </td></tr>
               )}
@@ -1063,60 +1228,6 @@ export default function AdminWorkspacePage() {
       {/* SAMPLE AGREEMENT TEMPLATE MODAL */}
       {showSampleTemplate && (
         <AgreementSampleTemplateModal onClose={() => setShowSampleTemplate(false)} />
-      )}
-
-      {/* REQUEST REQUIREMENT MODAL */}
-      {requestCustomer && (
-        <div className="customer-modal-overlay">
-          <div className="customer-modal" role="dialog" aria-modal="true" aria-labelledby="requirement-request-title">
-            <div className="customer-modal-heading">
-              <div>
-                <h2 id="requirement-request-title">Request a hiring requirement</h2>
-                <p>Send a secure 72-hour form link to an active contact at {requestCustomer.name}.</p>
-              </div>
-              <button type="button" className="customer-modal-close" onClick={() => setRequestCustomer(null)} aria-label="Close">×</button>
-            </div>
-            {requestResult ? (
-              <div className="database-read-only" role="status">
-                <p>The request is addressed to {requestResult.recipientEmail}.</p>
-                {requestResult.intakeUrl ? (
-                  <>
-                    <p>Email delivery is not configured in development. Share this one-time link manually:</p>
-                    <a href={requestResult.intakeUrl}>{requestResult.intakeUrl}</a>
-                  </>
-                ) : <p>The form link was sent by email and expires in 72 hours.</p>}
-              </div>
-            ) : (
-              <>
-                <p className="database-read-only">The primary active customer contact will receive the form. If there is no active contact, invite one from this customer record first.</p>
-                {requestError && <div className="customer-form-error" role="alert">{requestError}</div>}
-                <div className="customer-modal-actions">
-                  <button type="button" className="btn btn-outline" onClick={() => setRequestCustomer(null)}>Cancel</button>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={requestBusy}
-                    onClick={() => {
-                      setRequestBusy(true)
-                      setRequestError('')
-                      void workspaceApi.sendRequirementForm(requestCustomer.id)
-                        .then(setRequestResult)
-                        .catch((sendError: unknown) => setRequestError(sendError instanceof Error ? sendError.message : 'Unable to send the request.'))
-                        .finally(() => setRequestBusy(false))
-                    }}
-                  >
-                    {requestBusy ? 'Sending…' : 'Send form'}
-                  </button>
-                </div>
-              </>
-            )}
-            {requestResult && (
-              <div className="customer-modal-actions">
-                <button type="button" className="btn btn-outline" onClick={() => setRequestCustomer(null)}>Close</button>
-              </div>
-            )}
-          </div>
-        </div>
       )}
 
       {/* CONVERT INTAKE DIALOG */}

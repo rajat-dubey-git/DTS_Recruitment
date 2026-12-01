@@ -9,16 +9,11 @@ import {
 } from '../api/recruitment'
 import type { RecruiterApplication, RecruiterInterview } from '../types/recruitment'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
-
-function localDateTimeAfter(hours: number) {
-  const date = new Date(Date.now() + hours * 60 * 60 * 1000)
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
+import { useToast } from '../context/ToastContext'
+import { dateTimeInputValue, formatDateTime } from '../utils/dateTime'
 
 function dateLabel(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+  return formatDateTime(value)
 }
 
 export default function RecruiterInterviewsPage() {
@@ -26,16 +21,19 @@ export default function RecruiterInterviewsPage() {
   const [applications, setApplications] = useState<RecruiterApplication[]>([])
   const [applicationId, setApplicationId] = useState('')
   const [interviewType, setInterviewType] = useState<'PHONE' | 'VIDEO' | 'IN_PERSON'>('VIDEO')
-  const [scheduledStart, setScheduledStart] = useState(() => localDateTimeAfter(1))
-  const [scheduledEnd, setScheduledEnd] = useState(() => localDateTimeAfter(2))
+  const [scheduledStart, setScheduledStart] = useState(() => dateTimeInputValue(1))
+  const [scheduledEnd, setScheduledEnd] = useState(() => dateTimeInputValue(2))
   const [locationOrLink, setLocationOrLink] = useState('')
+  const [customerFilter, setCustomerFilter] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const showToast = useToast()
   const [nextStatus, setNextStatus] = useState<Record<number, 'COMPLETED' | 'CANCELLED' | 'NO_SHOW' | ''>>({})
   const [savingInterviewId, setSavingInterviewId] = useState<number | null>(null)
-  const interviewPage = useListPagination(interviews)
+  const customerOptions = [...new Set(interviews.map((interview) => interview.company_name))].sort((a, b) => a.localeCompare(b))
+  const visibleInterviews = interviews.filter((interview) => !customerFilter || interview.company_name === customerFilter)
+  const interviewPage = useListPagination(visibleInterviews, customerFilter)
 
   const loadData = async () => {
     setLoading(true)
@@ -76,7 +74,6 @@ export default function RecruiterInterviewsPage() {
     }
     setSaving(true)
     setError('')
-    setMessage('')
     try {
       const result = await scheduleRecruiterInterview({
         applicationId: Number(applicationId),
@@ -85,9 +82,10 @@ export default function RecruiterInterviewsPage() {
         scheduledEnd,
         locationOrLink,
       })
-      setMessage(result.emailWarning ? `${result.message} ${result.emailWarning}` : `${result.message} Candidate emailed.`)
-      setScheduledStart(localDateTimeAfter(1))
-      setScheduledEnd(localDateTimeAfter(2))
+      showToast(result.emailWarning ? `${result.message} ${result.emailWarning}` : `${result.message} Candidate emailed.`,
+        result.emailWarning ? 'error' : 'success')
+      setScheduledStart(dateTimeInputValue(1))
+      setScheduledEnd(dateTimeInputValue(2))
       setLocationOrLink('')
       await loadData()
     } catch (saveError) {
@@ -102,10 +100,10 @@ export default function RecruiterInterviewsPage() {
     if (!status) return
     setSavingInterviewId(interviewId)
     setError('')
-    setMessage('')
     try {
       const result = await updateRecruiterInterviewStatus(interviewId, status)
-      setMessage(result.emailWarning ? `${result.message} ${result.emailWarning}` : `${result.message} Candidate emailed.`)
+      showToast(result.emailWarning ? `${result.message} ${result.emailWarning}` : `${result.message} Candidate emailed.`,
+        result.emailWarning ? 'error' : 'success')
       setNextStatus((current) => {
         const next = { ...current }
         delete next[interviewId]
@@ -131,7 +129,6 @@ export default function RecruiterInterviewsPage() {
       </div>
 
       {error && <div className="form-error" role="alert">{error}</div>}
-      {message && <div className="database-read-only" role="status">{message}</div>}
 
       <section className="panel" style={{ marginBottom: '1rem' }}>
         <h3>Schedule an interview</h3>
@@ -164,10 +161,12 @@ export default function RecruiterInterviewsPage() {
             <label className="form-field" style={{ flex: '1 1 190px' }}>
               <span>Start</span>
               <input type="datetime-local" value={scheduledStart} onChange={(event) => setScheduledStart(event.target.value)} required />
+              <small>Times are in Asia/Kolkata.</small>
             </label>
             <label className="form-field" style={{ flex: '1 1 190px' }}>
               <span>End</span>
               <input type="datetime-local" value={scheduledEnd} onChange={(event) => setScheduledEnd(event.target.value)} required />
+              <small>Times are in Asia/Kolkata.</small>
             </label>
             <label className="form-field" style={{ flex: '1 1 220px' }}>
               <span>Location or meeting link</span>
@@ -184,16 +183,27 @@ export default function RecruiterInterviewsPage() {
         <div className="customer-toolbar">
           <div>
             <h3>Interview schedule</h3>
-            <p>Most recent scheduled dates appear first.</p>
+            <p>{visibleInterviews.length} interviews · Most recent scheduled dates appear first.</p>
           </div>
-          <button type="button" className="btn btn-outline" onClick={() => void loadData()} disabled={loading}>
-            Refresh
-          </button>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="form-field">
+              <span>Customer</span>
+              <select aria-label="Filter interviews by customer" value={customerFilter} onChange={(event) => setCustomerFilter(event.target.value)}>
+                <option value="">All customers</option>
+                {customerOptions.map((customer) => <option key={customer} value={customer}>{customer}</option>)}
+              </select>
+            </label>
+            <button type="button" className="btn btn-outline" onClick={() => void loadData()} disabled={loading}>
+              Refresh
+            </button>
+          </div>
         </div>
         {loading ? (
           <div className="customer-empty">Loading interviews…</div>
-        ) : interviews.length === 0 ? (
-          <div className="customer-empty">No interviews have been scheduled for your applications.</div>
+        ) : visibleInterviews.length === 0 ? (
+          <div className="customer-empty">
+            {customerFilter ? 'No interviews match this customer.' : 'No interviews have been scheduled for your applications.'}
+          </div>
         ) : (
           <div className="agreement-line-list">
             {interviewPage.items.map((interview) => (

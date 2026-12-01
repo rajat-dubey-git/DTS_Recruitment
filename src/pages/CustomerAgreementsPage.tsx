@@ -1,7 +1,7 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { CheckCircle, Download, FileCheck2, FileText, Info, Plus, Send, Trash2 } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { workspaceApi } from '../api/workspace'
 import type {
   AgreementCatalog,
@@ -13,6 +13,7 @@ import AgreementSampleTemplateModal from '../components/AgreementSampleTemplateM
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { formatDate, formatDateTime } from '../utils/dateTime'
 
 type DraftLine = {
   serviceTypeId: string
@@ -60,10 +61,8 @@ function downloadBlob(blob: Blob, fileName: string) {
 
 function AgreementDetailPanel({
   agreementId,
-  onChanged,
 }: {
   agreementId: number
-  onChanged: () => void
 }) {
   const [detail, setDetail] = useState<AgreementDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -141,7 +140,6 @@ function AgreementDetailPanel({
       )
       setDetail(result)
       setSignatureConsent(false)
-      onChanged()
     } catch (signError) {
       setError(signError instanceof Error ? signError.message : 'Unable to sign the agreement.')
     } finally {
@@ -162,7 +160,6 @@ function AgreementDetailPanel({
       )
       setDetail(result)
       setChangeRequest('')
-      onChanged()
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to request changes.')
     } finally {
@@ -182,6 +179,16 @@ function AgreementDetailPanel({
       {error && <div className="form-error" role="alert">{error}</div>}
       {!loading && detail && (
         <>
+          <dl className="customer-requirement-facts">
+            <div><dt>Agreement number</dt><dd>{detail.agreement.agreementNumber}</dd></div>
+            <div><dt>Customer</dt><dd>{detail.agreement.companyName}</dd></div>
+            <div><dt>Title</dt><dd>{detail.agreement.title || 'Not set'}</dd></div>
+            <div><dt>Status</dt><dd>{statusLabel(detail.version?.status ?? detail.agreement.status)}</dd></div>
+            <div><dt>Effective date</dt><dd>{detail.agreement.effectiveDate ? formatDate(detail.agreement.effectiveDate) : 'Not set'}</dd></div>
+            <div><dt>Expiry date</dt><dd>{detail.agreement.expiryDate ?? 'Not set'}</dd></div>
+            <div><dt>Signed date</dt><dd>{detail.agreement.signedDate ?? 'Not set'}</dd></div>
+            <div><dt>Version</dt><dd>{detail.version?.versionNumber ?? 'Legacy'}</dd></div>
+          </dl>
           {detail.version?.changeReason && (
             <div className="agreement-note">
               <strong>Changes requested</strong>
@@ -283,23 +290,6 @@ function AgreementDetailPanel({
               <p className="agreement-active-text">
                 <CheckCircle size={14} /> This agreement is active and ready for service orders.
               </p>
-              <details>
-                <summary>Agreement details</summary>
-                <table className="agreement-details-table">
-                  <thead>
-                    <tr><th>Field</th><th>Value</th></tr>
-                  </thead>
-                  <tbody>
-                    <tr><td>Agreement number</td><td>{detail.agreement.agreementNumber}</td></tr>
-                    <tr><td>Customer</td><td>{detail.agreement.companyName}</td></tr>
-                    <tr><td>Status</td><td>{statusLabel(detail.version.status)}</td></tr>
-                    <tr><td>Effective date</td><td>{detail.agreement.effectiveDate ?? 'Not set'}</td></tr>
-                    <tr><td>Expiry date</td><td>{detail.agreement.expiryDate ?? 'Not set'}</td></tr>
-                    <tr><td>Signed date</td><td>{detail.agreement.signedDate ?? 'Not set'}</td></tr>
-                    <tr><td>Version</td><td>{detail.version.versionNumber}</td></tr>
-                  </tbody>
-                </table>
-              </details>
             </div>
           )}
 
@@ -309,7 +299,7 @@ function AgreementDetailPanel({
               <div className="agreement-event" key={`${event.action_code}-${event.occurred_at}-${index}`}>
                 <strong>{statusLabel(event.action_code)}</strong>
                 <span>{event.customer_visible_comment ?? 'Status updated'}</span>
-                <small>{new Date(event.occurred_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</small>
+                <small>{formatDateTime(event.occurred_at)}</small>
               </div>
             ))}
           </div>
@@ -326,7 +316,6 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
   const [agreements, setAgreements] = useState<AgreementListItem[]>([])
   const [lines, setLines] = useState<DraftLine[]>([])
   const [customerId, setCustomerId] = useState('')
-  const [selectedAgreementId, setSelectedAgreementId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -335,6 +324,9 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
   const [filter, setFilter] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
   const navigate = useNavigate()
+  const { agreementId: agreementIdParam } = useParams()
+  const detailAgreementId = agreementIdParam === undefined ? null : Number(agreementIdParam)
+  const isAgreementDetail = mode === 'agreements' && agreementIdParam !== undefined
   const showToast = useToast()
 
   useEffect(() => {
@@ -344,7 +336,10 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
     const catalogRequest = mode === 'create-service'
       ? workspaceApi.agreementCatalog()
       : Promise.resolve(null)
-    Promise.all([catalogRequest, workspaceApi.listCustomerAgreements()])
+    const agreementsRequest = mode === 'agreements' && !isAgreementDetail
+      ? workspaceApi.listCustomerAgreements()
+      : Promise.resolve([] as AgreementListItem[])
+    Promise.all([catalogRequest, agreementsRequest])
       .then(([catalogResult, agreementRows]) => {
         if (!active) return
         setAgreements(agreementRows)
@@ -361,7 +356,7 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [mode])
+  }, [mode, isAgreementDetail])
 
   const updateLine = (index: number, patch: Partial<DraftLine>) => {
     setLines((current) => current.map((line, lineIndex) => (
@@ -405,12 +400,6 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
     } finally {
       setSubmitting(false)
     }
-  }
-
-  const refreshList = () => {
-    void workspaceApi.listCustomerAgreements().then(setAgreements).catch((loadError: unknown) => {
-      showToast(loadError instanceof Error ? loadError.message : 'Unable to refresh agreements.', 'error')
-    })
   }
 
   const downloadReferencePdf = async (agreement: AgreementListItem) => {
@@ -478,11 +467,15 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
     <div className="agreement-page">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">{mode === 'create-service' ? 'CREATE SERVICE' : 'CUSTOMER AGREEMENTS'}</div>
-          <h1>{mode === 'create-service' ? 'Create Service' : 'Agreements'}</h1>
+          <div className="eyebrow">
+            {mode === 'create-service' ? 'CREATE SERVICE' : isAgreementDetail ? 'AGREEMENT DETAILS' : 'CUSTOMER AGREEMENTS'}
+          </div>
+          <h1>{mode === 'create-service' ? 'Create Service' : isAgreementDetail ? 'Agreement details' : 'Agreements'}</h1>
           <p>{mode === 'create-service'
             ? 'Choose the services and job profiles you need to create an agreement request.'
-            : 'Review your submitted agreements, status, and available documents.'}</p>
+            : isAgreementDetail
+              ? 'Review the agreement terms, status, history, and available documents.'
+              : 'Review your submitted agreements, status, and available documents.'}</p>
         </div>
         {mode === 'create-service' && (
           <button
@@ -643,32 +636,47 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
         </form>
       )}
 
-      {mode === 'agreements' && (
+      {isAgreementDetail && (
+        <>
+          <Link to="/app/agreements" className="btn btn-outline customer-back-link">
+            Back to all agreements
+          </Link>
+          {Number.isSafeInteger(detailAgreementId) && Number(detailAgreementId) > 0 ? (
+            <AgreementDetailPanel agreementId={Number(detailAgreementId)} />
+          ) : (
+            <div className="form-error" role="alert">This agreement link is invalid.</div>
+          )}
+        </>
+      )}
+
+      {mode === 'agreements' && !isAgreementDetail && (
       <section className="panel agreement-list-panel">
         <div className="agreement-section-heading">
           <div>
             <h2>Your agreements</h2>
             <p>Only agreements for your customer company are shown.</p>
-<div className="agreement-filters">
-              <select
-                onChange={(e) => setFilter(e.target.value)}
-                value={filter}
-                className="agreement-filter-select"
-              >
-                <option value="">All</option>
-                <option value="ACTIVE">Active</option>
-                <option value="PENDING_SIGNATURE">Pending Signature</option>
-                <option value="SIGNED_PENDING_ADMIN_ACTIVATION">Signed Pending Admin</option>
-                <option value="DRAFT">Draft</option>
-              </select>
-              <input
-                type="text"
-                placeholder="Search agreement number..."
-                onChange={(e) => setSearchTerm(e.target.value)}
-                value={searchTerm}
-                className="agreement-filter-input"
-              />
-            </div>
+          </div>
+          <div className="agreement-filters">
+            <select
+              aria-label="Filter agreements by status"
+              onChange={(e) => setFilter(e.target.value)}
+              value={filter}
+              className="agreement-filter-select"
+            >
+              <option value="">All statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="PENDING_SIGNATURE">Pending Signature</option>
+              <option value="SIGNED_PENDING_ADMIN_ACTIVATION">Signed Pending Admin</option>
+              <option value="DRAFT">Draft</option>
+            </select>
+            <input
+              type="text"
+              aria-label="Search agreements"
+              placeholder="Search agreement number..."
+              onChange={(e) => setSearchTerm(e.target.value)}
+              value={searchTerm}
+              className="agreement-filter-input"
+            />
           </div>
         </div>
         {visibleAgreements.length === 0 && !loading && (
@@ -677,16 +685,15 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
           </div>
         )}
         {agreementPage.items.map((agreement) => (
-          <article className={`agreement-list-row ${selectedAgreementId === agreement.agreement_id ? 'selected' : ''}`} key={agreement.agreement_id}>
-            <button type="button" className="agreement-row-main" onClick={() => setSelectedAgreementId(
-              selectedAgreementId === agreement.agreement_id ? null : agreement.agreement_id,
-            )}>
+          <article className="agreement-list-row" key={agreement.agreement_id}>
+            <Link to={`/app/agreements/${agreement.agreement_id}`} className="agreement-row-main">
               <div>
                 <strong>{agreement.agreement_number}</strong>
-                <span>{agreement.company_name} Â· {agreement.title}</span>
+                <span>{agreement.company_name} · {agreement.title}</span>
               </div>
               <span className="agreement-status">{statusLabel(agreement.version_status ?? agreement.status)}</span>
-            </button>
+              <span className="customer-requirement-link-action">View details</span>
+            </Link>
             <div className="agreement-row-actions">
               {agreement.has_signed_document || agreement.has_draft_document ? (
                 <button type="button" className="btn btn-outline" onClick={() => void downloadReferencePdf(agreement)}>
@@ -715,13 +722,6 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
           onPageChange={agreementPage.setPage}
         />
       </section>
-      )}
-
-      {mode === 'agreements' && selectedAgreementId !== null && (
-        <AgreementDetailPanel
-          agreementId={selectedAgreementId}
-          onChanged={refreshList}
-        />
       )}
 
       {mode === 'create-service' && showSampleTemplate && (

@@ -3,6 +3,7 @@ import { createWriteStream } from 'node:fs'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import PDFDocument from 'pdfkit'
+import { formatDate } from '../date-time.js'
 import {
   ensurePrivateStorageDirectory,
   removePrivateFile,
@@ -16,9 +17,7 @@ function amount(value) {
 }
 
 function dateLabel(value) {
-  if (!value) return '—'
-  const date = value instanceof Date ? value : new Date(value)
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('en-IN')
+  return formatDate(value)
 }
 
 function drawTableHeader(document, columns, widths, startX, y) {

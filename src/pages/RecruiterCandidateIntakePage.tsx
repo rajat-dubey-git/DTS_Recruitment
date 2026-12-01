@@ -9,6 +9,7 @@ import {
   UserPlus,
 } from 'lucide-react'
 import { workspaceApi } from '../api/workspace'
+import { useToast } from '../context/ToastContext'
 
 type CandidateDraft = {
   draftId: number
@@ -80,6 +81,7 @@ export default function RecruiterCandidateIntakePage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const showToast = useToast()
   const readyCount = candidates.filter(isCandidateReady).length
 
   const updateCandidate = (index: number, patch: Partial<CandidateDraft>) => {
@@ -125,7 +127,8 @@ export default function RecruiterCandidateIntakePage() {
         setMessage(`Created ${createdCount} of ${candidates.length} candidate profiles…`)
       }
       setCandidates([blankCandidate()])
-      setMessage(`${createdCount} candidate profile${createdCount === 1 ? '' : 's'} created successfully.`)
+      setMessage('')
+      showToast(`${createdCount} candidate profile${createdCount === 1 ? '' : 's'} created successfully.`)
       formElement.reset()
     } catch (saveError) {
       const detail = saveError instanceof Error ? saveError.message : 'Unable to create candidate profiles.'

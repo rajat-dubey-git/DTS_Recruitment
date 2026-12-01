@@ -27,8 +27,6 @@ export const navByRole: Record<Role, NavItem[]> = {
   ADMIN: [
     { label: 'Overview', icon: LayoutDashboard, path: '/app/dashboard' },
     { label: 'Customers', icon: Building2, path: '/app/admin/customers' },
-    { label: 'Customer Addresses', icon: Building2, path: '/app/admin/customer-addresses' },
-    { label: 'Customer Contacts', icon: Users, path: '/app/admin/customer-contacts' },
     { label: 'Recruiters', icon: Users, path: '/app/admin/recruiters' },
     { label: 'Users', icon: Users, path: '/app/admin/users' },
     { label: 'Requirements', icon: ClipboardList, path: '/app/admin/requirements' },
@@ -42,7 +40,7 @@ export const navByRole: Record<Role, NavItem[]> = {
     { label: 'Service Orders', icon: ClipboardList, path: '/app/admin/service-orders' },
     { label: 'Create Invoice', icon: FilePlus2, path: '/app/admin/create-invoice' },
     { label: 'Invoices', icon: CreditCard, path: '/app/admin/invoices' },
-    { label: 'Customer Requests', icon: ClipboardList, path: '/app/admin/requirement-intakes' },
+    { label: 'User Requests', icon: ClipboardList, path: '/app/admin/user-requests' },
     { label: 'Recruiting Operations', icon: Users, path: '/app/assigned-requirements' },
   ],
 
@@ -55,6 +53,7 @@ export const navByRole: Record<Role, NavItem[]> = {
     { label: 'Candidates', icon: Users, path: '/app/candidates' },
     { label: 'Interviews', icon: CalendarDays, path: '/app/interviews' },
     { label: 'Invoices', icon: CreditCard, path: '/app/invoices' },
+    { label: 'My Requests', icon: ClipboardList, path: '/app/user-requests' },
   ],
 
   RECRUITER: [
@@ -64,6 +63,7 @@ export const navByRole: Record<Role, NavItem[]> = {
     { label: 'Add candidates', icon: UserPlus, path: '/app/recruiter/candidate-intake' },
     { label: 'Applications', icon: BriefcaseBusiness, path: '/app/recruiter/applications' },
     { label: 'Interviews', icon: CalendarDays, path: '/app/recruiter/interviews' },
+    { label: 'User Requests', icon: ClipboardList, path: '/app/user-requests' },
   ],
 
   CANDIDATE: [
@@ -73,5 +73,6 @@ export const navByRole: Record<Role, NavItem[]> = {
     { label: 'Open Requirements', icon: ClipboardList, path: '/app/candidate/requirements' },
     { label: 'Applications', icon: BriefcaseBusiness, path: '/app/candidate/applications' },
     { label: 'Offer letters', icon: FileCheck2, path: '/app/candidate/offers' },
+    { label: 'Help & Requests', icon: ClipboardList, path: '/app/user-requests' },
   ],
 }
