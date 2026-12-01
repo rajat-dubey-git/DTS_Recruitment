@@ -9,6 +9,7 @@ import {
   submitCustomerRequirementRequest,
 } from '../admin/requirement-intake.service.js'
 import { assertCustomerCandidateDecisionAllowed } from './candidate-decisions.js'
+import { shouldMarkRequirementFilled } from './requirement-capacity.js'
 import { sendCandidateLifecycleEmail } from '../services/email.service.js'
 import { parseDatabaseDateTime } from '../date-time.js'
 
@@ -405,6 +406,7 @@ export async function submitCandidateDecision(req, res, next) {
               c.email AS candidate_email, CONCAT_WS(' ', c.first_name, c.last_name) AS candidate_name,
               c.user_id AS candidate_user_id, candidate_user.status AS candidate_user_status,
               r.requirement_id, r.requirement_number, r.job_title,
+              r.headcount AS requirement_headcount, r.status AS requirement_status,
               cc.customer_id,
               (SELECT d.decision
                FROM customer_candidate_decisions d
@@ -493,6 +495,28 @@ export async function submitCandidateDecision(req, res, next) {
         ],
       )
     }
+    let requirementFilled = false
+    if (decision === 'SHORTLIST') {
+      const [shortlistedApplications] = await connection.execute(
+        `SELECT COUNT(*) AS shortlisted_count
+         FROM applications
+         WHERE requirement_id = ? AND status = 'SHORTLISTED'`,
+        [share.requirement_id],
+      )
+      if (shouldMarkRequirementFilled(
+        share.requirement_status,
+        share.requirement_headcount,
+        shortlistedApplications[0].shortlisted_count,
+      )) {
+        const [result] = await connection.execute(
+          `UPDATE job_requirements
+           SET status = 'FILLED'
+           WHERE requirement_id = ? AND status = 'OPEN'`,
+          [share.requirement_id],
+        )
+        requirementFilled = result.affectedRows > 0
+      }
+    }
     if (share.candidate_user_id && share.candidate_user_status === 'ACTIVE') {
       await createNotification(connection, {
         userId: share.candidate_user_id,
@@ -518,16 +542,19 @@ export async function submitCandidateDecision(req, res, next) {
       subject: `Customer decision: ${share.job_title}`,
       message: `The customer reviewed your profile for ${share.job_title} (${share.requirement_number}) and ${decisionLabel}.${notes ? ` Customer note: ${notes}` : ''}`,
     })
-    const responseMessage = {
-      SCREENING_PASSED: 'Candidate passed screening; the recruiter can now schedule an interview.',
-      SCREENING_REJECTED: 'Candidate rejected at screening.',
-      SHORTLIST: 'Candidate shortlisted after interview.',
-      REJECT: 'Candidate rejected after interview.',
-      HOLD: 'Candidate put on hold.',
-    }[decision]
+    const responseMessage = requirementFilled
+      ? 'Candidate shortlisted after interview. Requirement marked filled because shortlisted candidates reached the headcount.'
+      : {
+        SCREENING_PASSED: 'Candidate passed screening; the recruiter can now schedule an interview.',
+        SCREENING_REJECTED: 'Candidate rejected at screening.',
+        SHORTLIST: 'Candidate shortlisted after interview.',
+        REJECT: 'Candidate rejected after interview.',
+        HOLD: 'Candidate put on hold.',
+      }[decision]
     return res.json({
       message: responseMessage,
       decision,
+      requirementFilled,
       emailSent: email.sent,
       emailWarning: email.warning,
     })

@@ -188,7 +188,7 @@ export async function submitCandidateDecision(
   shareId: number,
   decision: 'SCREENING_PASSED' | 'SCREENING_REJECTED' | 'SHORTLIST' | 'REJECT' | 'HOLD',
   notes?: string
-): Promise<{ message: string; decision: string; emailSent?: boolean; emailWarning?: string }> {
+): Promise<{ message: string; decision: string; requirementFilled: boolean; emailSent?: boolean; emailWarning?: string }> {
   const res = await fetch(`${API_BASE}/customer/candidates/${shareId}/decision`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

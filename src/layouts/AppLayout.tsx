@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import {
@@ -27,6 +27,7 @@ export default function AppLayout() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const [notificationPanelOpen, setNotificationPanelOpen] = useState(false)
+  const notificationMenuRef = useRef<HTMLDivElement>(null)
   const [notifications, setNotifications] = useState<NotificationItem[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [notificationError, setNotificationError] = useState('')
@@ -58,6 +59,26 @@ export default function AppLayout() {
       document.removeEventListener('visibilitychange', refreshWhenVisible)
     }
   }, [loadNotifications])
+
+  useEffect(() => {
+    if (!notificationPanelOpen) return
+
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !notificationMenuRef.current?.contains(event.target)) {
+        setNotificationPanelOpen(false)
+      }
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNotificationPanelOpen(false)
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [notificationPanelOpen])
 
   if (!user) return null
 
@@ -185,7 +206,7 @@ export default function AppLayout() {
           </div>
 
           <div className="top-actions">
-            <div className="notification-menu">
+            <div className="notification-menu" ref={notificationMenuRef}>
               <button
                 className="icon-button notification-button"
                 type="button"

@@ -120,6 +120,9 @@ export default function CustomerRequirementDetailPage() {
         decisionModal.action,
         decisionNotes || undefined,
       )
+      if (result.requirementFilled) {
+        setRequirement((current) => current ? { ...current, status: 'FILLED' } : current)
+      }
       showToast(
         result.emailWarning ? `${result.message} ${result.emailWarning}` : result.message,
         result.emailWarning ? 'error' : 'success',
