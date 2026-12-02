@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   CheckCircle,
   Download,
+  Eye,
   FileCheck2,
   FileText,
   RefreshCw,
@@ -14,6 +15,7 @@ import {
 import { workspaceApi } from '../../api/workspace'
 import type { AgreementDetail, AgreementServiceLineInput } from '../../api/workspace'
 import AgreementSampleTemplateModal from '../../components/AgreementSampleTemplateModal'
+import DocumentPreviewDialog from '../../components/DocumentPreviewDialog'
 import { useToast } from '../../context/ToastContext'
 import { dateInputValue, formatDate, formatDateTime } from '../../utils/dateTime'
 
@@ -57,6 +59,7 @@ export default function AdminAgreementReviewPage() {
   const [error, setError] = useState('')
   const showToast = useToast()
   const [showSampleTemplate, setShowSampleTemplate] = useState(false)
+  const [previewKind, setPreviewKind] = useState<'draft' | 'signed' | null>(null)
 
   // Edit terms state
   const [editing, setEditing] = useState(false)
@@ -306,14 +309,24 @@ export default function AdminAgreementReviewPage() {
               </div>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 {detail.version?.canDownloadDraft && (
-                  <button type="button" className="btn btn-outline" onClick={() => void downloadDoc('draft')} disabled={busy}>
-                    <Download size={15} /> Draft PDF
-                  </button>
+                  <>
+                    <button type="button" className="btn btn-outline" onClick={() => setPreviewKind('draft')}>
+                      <Eye size={15} /> View draft
+                    </button>
+                    <button type="button" className="btn btn-outline" onClick={() => void downloadDoc('draft')} disabled={busy}>
+                      <Download size={15} /> Draft PDF
+                    </button>
+                  </>
                 )}
                 {canDownloadSigned && (
-                  <button type="button" className="btn btn-outline" onClick={() => void downloadDoc('signed')} disabled={busy}>
-                    <FileCheck2 size={15} /> Signed PDF
-                  </button>
+                  <>
+                    <button type="button" className="btn btn-outline" onClick={() => setPreviewKind('signed')}>
+                      <Eye size={15} /> View signed
+                    </button>
+                    <button type="button" className="btn btn-outline" onClick={() => void downloadDoc('signed')} disabled={busy}>
+                      <FileCheck2 size={15} /> Signed PDF
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -588,6 +601,16 @@ export default function AdminAgreementReviewPage() {
       {showSampleTemplate && (
         <AgreementSampleTemplateModal onClose={() => setShowSampleTemplate(false)} />
       )}
+      <DocumentPreviewDialog
+        isOpen={previewKind !== null}
+        title={`${detail?.agreement.agreementNumber ?? 'Agreement'} ${previewKind ?? ''}`}
+        fileName={`${detail?.agreement.agreementNumber ?? 'agreement'}-v${detail?.version?.versionNumber ?? ''}-${previewKind ?? 'draft'}.pdf`}
+        url={previewKind && detail?.version
+          ? `/api/agreements/admin/${detail.agreement.agreementId}/versions/${detail.version.agreementVersionId}/${previewKind}.pdf`
+          : null}
+        mimeType="application/pdf"
+        onClose={() => setPreviewKind(null)}
+      />
     </div>
   )
 }

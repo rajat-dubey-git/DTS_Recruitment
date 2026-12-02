@@ -386,6 +386,51 @@ export async function getCandidateDocumentRequest(req, res, next) {
   }
 }
 
+export async function downloadCandidateApplicationDocument(req, res, next) {
+  try {
+    if (req.authUser.role !== 'CANDIDATE') throw httpError(403, 'Candidate access required.')
+    const requestId = positiveId(req.params.requestId, 'document request ID')
+    const itemId = positiveId(req.params.itemId, 'document item ID')
+    const request = await getCandidateRequest(pool, requestId, req.authUser.user_id)
+    const [rows] = await pool.execute(
+      `SELECT file.file_id, file.storage_key, file.file_name, file.detected_mime_type,
+              file.file_size_bytes, item.item_id
+       FROM application_document_files file
+       INNER JOIN application_document_items item ON item.item_id = file.item_id
+       WHERE item.item_id = ? AND item.request_id = ? AND file.is_current = 1
+       LIMIT 1`,
+      [itemId, requestId],
+    )
+    const file = rows[0]
+    if (!file) throw httpError(404, 'Uploaded document not found.')
+    const fullPath = resolvePrivateStoragePath(file.storage_key)
+    let fileStats
+    try {
+      fileStats = await stat(fullPath)
+    } catch (error) {
+      if (error.code === 'ENOENT') throw httpError(404, 'Uploaded document file is unavailable.')
+      throw error
+    }
+    await recordDocumentEvent(pool, {
+      requestId,
+      itemId: file.item_id,
+      fileId: file.file_id,
+      actorUserId: req.authUser.user_id,
+      eventCode: 'CANDIDATE_VIEWED_FILE',
+      details: { applicationId: request.application_id },
+    })
+    res.setHeader('Content-Type', file.detected_mime_type)
+    res.setHeader('Content-Length', fileStats.size)
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${String(file.file_name).replace(/[^a-zA-Z0-9._-]/g, '_')}"`,
+    )
+    return createReadStream(fullPath).pipe(res)
+  } catch (error) {
+    return next(error)
+  }
+}
+
 async function uploadedFileDetails(file) {
   if (!file?.path) throw httpError(400, 'Choose a document file to upload.')
   const fileHandle = await open(file.path, 'r')
@@ -979,12 +1024,21 @@ export async function listCustomerDocumentShares(req, res, next) {
        INNER JOIN agreements agreement ON agreement.agreement_id = so.agreement_id
        INNER JOIN customers customer ON customer.customer_id = agreement.customer_id
        INNER JOIN users sharer ON sharer.user_id = share.shared_by
-       WHERE recipient.status = 'ACTIVE'
+       WHERE recipient.customer_id = agreement.customer_id
          AND share.status IN ('SHARED','VIEWED')
          AND share.access_expires_at > CURRENT_TIMESTAMP
          AND (
            (? = 'ADMIN')
-           OR (recipient.user_id = ? AND recipient.customer_id = agreement.customer_id)
+           OR EXISTS (
+             SELECT 1
+             FROM customer_contacts viewer_contact
+             INNER JOIN users viewer ON viewer.user_id = viewer_contact.user_id
+             WHERE viewer_contact.user_id = ?
+               AND viewer_contact.customer_id = agreement.customer_id
+               AND viewer_contact.status = 'ACTIVE'
+               AND viewer.role = 'CUSTOMER'
+               AND viewer.status = 'ACTIVE'
+           )
          )
        ORDER BY share.shared_at DESC, share.share_id DESC`,
       [req.authUser.role, req.authUser.user_id],
@@ -1034,8 +1088,16 @@ export async function downloadCustomerSharedDocument(req, res, next) {
        WHERE share.share_id = ?
          AND (
            (? = 'ADMIN')
-           OR (recipient.user_id = ? AND recipient.status = 'ACTIVE'
-               AND recipient.customer_id = agreement.customer_id)
+           OR EXISTS (
+             SELECT 1
+             FROM customer_contacts viewer_contact
+             INNER JOIN users viewer ON viewer.user_id = viewer_contact.user_id
+             WHERE viewer_contact.user_id = ?
+               AND viewer_contact.customer_id = agreement.customer_id
+               AND viewer_contact.status = 'ACTIVE'
+               AND viewer.role = 'CUSTOMER'
+               AND viewer.status = 'ACTIVE'
+           )
          )
        LIMIT 1`,
       [shareId, req.authUser.role, req.authUser.user_id],

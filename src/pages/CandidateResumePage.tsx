@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Download, FileText, Upload } from 'lucide-react'
+import { Download, Eye, FileText, Upload } from 'lucide-react'
 import { formatDateTime } from '../utils/dateTime'
+import DocumentPreviewDialog from '../components/DocumentPreviewDialog'
 
 type Resume = {
   resume_id: number
@@ -18,6 +19,7 @@ export default function CandidateResumePage() {
   const [error, setError] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
 
   async function loadResume() {
     try {
@@ -90,9 +92,14 @@ export default function CandidateResumePage() {
                     {formatDateTime(resume.upload_date)} · Verification: {resume.verification_status} · Security scan: {resume.malware_scan_status}
                   </p>
                 </div>
-                <a className="btn btn-outline" href={resume.download_url} download>
-                  <Download size={16} /> Download
-                </a>
+                <div className="flex gap-2">
+                  <button type="button" className="btn btn-outline" onClick={() => setPreviewOpen(true)}>
+                    <Eye size={16} /> View
+                  </button>
+                  <a className="btn btn-outline" href={resume.download_url} download>
+                    <Download size={16} /> Download
+                  </a>
+                </div>
               </div>
             </div>
           )}
@@ -123,6 +130,14 @@ export default function CandidateResumePage() {
           </form>
         </div>
       )}
+      <DocumentPreviewDialog
+        isOpen={previewOpen}
+        title="My resume"
+        fileName={resume?.file_name ?? 'resume.pdf'}
+        url={resume?.download_url ?? null}
+        mimeType="application/pdf"
+        onClose={() => setPreviewOpen(false)}
+      />
     </div>
   )
 }

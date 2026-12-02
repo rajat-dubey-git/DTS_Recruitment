@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { FileText, Upload } from 'lucide-react'
+import { Download, Eye, FileText, Upload } from 'lucide-react'
 import { applicationDocumentsApi } from '../api/applicationDocuments'
-import type { CandidateDocumentRequest } from '../api/applicationDocuments'
+import type { ApplicationDocumentItem, CandidateDocumentRequest } from '../api/applicationDocuments'
 import { formatDate, formatDateTime } from '../utils/dateTime'
+import DocumentPreviewDialog from '../components/DocumentPreviewDialog'
 
 export default function CandidateDocumentRequestsPage() {
   const [requests, setRequests] = useState<CandidateDocumentRequest[]>([])
@@ -11,6 +12,7 @@ export default function CandidateDocumentRequestsPage() {
   const [busyRequest, setBusyRequest] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [preview, setPreview] = useState<{ requestId: number; item: ApplicationDocumentItem } | null>(null)
 
   const loadRequests = useCallback(async () => {
     const result = await applicationDocumentsApi.candidateRequests()
@@ -108,9 +110,22 @@ export default function CandidateDocumentRequestsPage() {
                       <div>
                         <h3 className="font-medium text-slate-800">{item.name}</h3>
                         {item.file && (
-                          <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
-                            <FileText size={13} /> {item.file.fileName} · {(item.file.sizeBytes / (1024 * 1024)).toFixed(1)} MB
-                          </p>
+                          <>
+                            <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
+                              <FileText size={13} /> {item.file.fileName} · {(item.file.sizeBytes / (1024 * 1024)).toFixed(1)} MB
+                            </p>
+                            <div className="mt-2 flex gap-2">
+                              <button type="button" className="btn btn-outline" onClick={() => setPreview({ requestId: request.requestId, item })}>
+                                <Eye size={14} /> View
+                              </button>
+                              <a
+                                className="btn btn-outline"
+                                href={applicationDocumentsApi.candidateFileUrl(request.requestId, item.itemId)}
+                              >
+                                <Download size={14} /> Download
+                              </a>
+                            </div>
+                          </>
                         )}
                         {item.reviewRemark && (
                           <p className="mt-2 text-sm text-rose-700">Reviewer note: {item.reviewRemark}</p>
@@ -160,6 +175,14 @@ export default function CandidateDocumentRequestsPage() {
             )}
           </section>
         ))}
+      <DocumentPreviewDialog
+        isOpen={preview !== null}
+        title={preview?.item.name ?? 'Candidate document'}
+        fileName={preview?.item.file?.fileName ?? ''}
+        url={preview ? applicationDocumentsApi.candidateFileUrl(preview.requestId, preview.item.itemId) : null}
+        mimeType={preview?.item.file?.mimeType ?? ''}
+        onClose={() => setPreview(null)}
+      />
     </div>
   )
 }

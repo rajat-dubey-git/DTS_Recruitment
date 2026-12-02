@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { X } from 'lucide-react'
+import { Download, Eye, X } from 'lucide-react'
 import {
   applicationDocumentsApi,
 } from '../api/applicationDocuments'
@@ -9,6 +9,7 @@ import type {
   CandidateDocumentRequest,
 } from '../api/applicationDocuments'
 import { formatDate, formatDateTime } from '../utils/dateTime'
+import DocumentPreviewDialog from './DocumentPreviewDialog'
 
 type CustomerContact = { contactId: number; name: string; email: string | null }
 
@@ -35,6 +36,7 @@ export default function RecruiterApplicationDocumentsDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [preview, setPreview] = useState<{ item: ApplicationDocumentItem } | null>(null)
 
   const loadData = useCallback(async () => {
     const [requestResult, optionResult] = await Promise.all([
@@ -276,11 +278,15 @@ export default function RecruiterApplicationDocumentsDialog({
                         {item.file && (
                           <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
                             <span className="text-slate-600">{item.file.fileName}</span>
-                            <a
-                              className="font-medium text-blue-700 hover:underline"
-                              href={`/api/recruiter/applications/${applicationId}/documents/${item.file.fileId}/download`}
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              onClick={() => setPreview({ item })}
                             >
-                              Download
+                              <Eye size={14} /> View
+                            </button>
+                            <a className="btn btn-outline" href={`/api/recruiter/applications/${applicationId}/documents/${item.file.fileId}/download`}>
+                              <Download size={14} /> Download
                             </a>
                           </div>
                         )}
@@ -330,6 +336,16 @@ export default function RecruiterApplicationDocumentsDialog({
           </div>
         )}
       </section>
+      <DocumentPreviewDialog
+        isOpen={preview !== null}
+        title={preview?.item.name ?? 'Application document'}
+        fileName={preview?.item.file?.fileName ?? ''}
+        url={preview?.item.file
+          ? `/api/recruiter/applications/${applicationId}/documents/${preview.item.file.fileId}/download`
+          : null}
+        mimeType={preview?.item.file?.mimeType ?? ''}
+        onClose={() => setPreview(null)}
+      />
     </div>
   )
 }

@@ -124,4 +124,7 @@ export const applicationDocumentsApi = {
   ),
 
   customerShares: () => request<{ shares: CustomerDocumentShare[] }>('/api/customer/document-shares'),
+
+  candidateFileUrl: (requestId: number, itemId: number) =>
+    `/api/candidate/document-requests/${requestId}/items/${itemId}/file`,
 }

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Download, X } from 'lucide-react'
+import { Check, Download, Eye, X } from 'lucide-react'
 import { offerApi } from '../api/offers'
 import type { CandidateOffer } from '../api/offers'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
 import { useToast } from '../context/ToastContext'
 import { formatDate, formatDateTime } from '../utils/dateTime'
+import DocumentPreviewDialog from '../components/DocumentPreviewDialog'
 
 function money(value: number | string | null) {
   if (value === null) return 'Not stated'
@@ -19,6 +20,7 @@ export default function CandidateOffersPage() {
   const [loading, setLoading] = useState(true)
   const [busyOfferId, setBusyOfferId] = useState<number | null>(null)
   const [customerFilter, setCustomerFilter] = useState('')
+  const [previewOffer, setPreviewOffer] = useState<CandidateOffer | null>(null)
   const [error, setError] = useState('')
   const showToast = useToast()
   const customerOptions = [...new Set(offers.map((offer) => offer.company_name))].sort((a, b) => a.localeCompare(b))
@@ -121,6 +123,14 @@ export default function CandidateOffersPage() {
                       type="button"
                       className="btn btn-outline"
                       disabled={busyOfferId !== null}
+                      onClick={() => setPreviewOffer(offer)}
+                    >
+                      <Eye size={15} /> View PDF
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      disabled={busyOfferId !== null}
                       onClick={() => void download(offer)}
                     >
                       <Download size={15} /> Download PDF
@@ -157,6 +167,14 @@ export default function CandidateOffersPage() {
             />
           </div>
         )}
+      <DocumentPreviewDialog
+        isOpen={previewOffer !== null}
+        title={`Offer ${previewOffer?.offer_reference ?? ''}`}
+        fileName={`${previewOffer?.offer_reference || `offer-${previewOffer?.offer_id ?? ''}`}.pdf`}
+        url={previewOffer ? `/api/candidate/offers/${previewOffer.offer_id}/download` : null}
+        mimeType="application/pdf"
+        onClose={() => setPreviewOffer(null)}
+      />
     </div>
   )
 }

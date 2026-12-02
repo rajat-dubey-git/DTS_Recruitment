@@ -28,6 +28,7 @@ import {
 import {
   getCandidateDocumentRequest,
   listCandidateDocumentRequests,
+  downloadCandidateApplicationDocument,
   submitCandidateDocumentRequest,
   uploadCandidateApplicationDocument,
 } from '../documents/application-document.controller.js'
@@ -57,6 +58,7 @@ router.get('/applications/:applicationId/timeline', getMyApplicationTimeline)
 router.post('/applications/:applicationId/withdraw', withdrawApplication)
 router.get('/document-requests', listCandidateDocumentRequests)
 router.get('/document-requests/:requestId', getCandidateDocumentRequest)
+router.get('/document-requests/:requestId/items/:itemId/file', downloadCandidateApplicationDocument)
 router.post(
   '/document-requests/:requestId/items/:itemId/file',
   uploadApplicationDocument,

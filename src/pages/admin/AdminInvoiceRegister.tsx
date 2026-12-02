@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Building2, CalendarDays, Download } from 'lucide-react'
+import { Building2, CalendarDays, Download, Eye } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { AdminInvoice } from '../../api/workspace'
 import PaginationControls, { useListPagination } from '../../components/PaginationControls'
+import DocumentPreviewDialog from '../../components/DocumentPreviewDialog'
 import { formatDate } from '../../utils/dateTime'
 
 type AdminInvoiceRegisterProps = {
@@ -36,6 +37,7 @@ export default function AdminInvoiceRegister({
   onIssue,
 }: AdminInvoiceRegisterProps) {
   const [customerFilter, setCustomerFilter] = useState('')
+  const [previewInvoice, setPreviewInvoice] = useState<AdminInvoice | null>(null)
   const customerOptions = [...new Set(invoices.map((invoice) => invoice.company_name))].sort((a, b) => a.localeCompare(b))
   const recentInvoices = recentOnly ? invoices.slice(0, 3) : invoices
   const visibleInvoices = recentInvoices.filter((invoice) => !customerFilter || invoice.company_name === customerFilter)
@@ -103,6 +105,9 @@ export default function AdminInvoiceRegister({
                   <td><span className={`invoice-status-pill ${invoice.status.toLowerCase()}`}>{label(invoice.status)}</span></td>
                   <td>
                     <div className="flex flex-wrap gap-2">
+                      <button type="button" className="btn btn-outline" onClick={() => setPreviewInvoice(invoice)}>
+                        <Eye size={13} /> View
+                      </button>
                       <button
                         type="button"
                         className="btn btn-outline"
@@ -136,6 +141,14 @@ export default function AdminInvoiceRegister({
           onPageChange={invoicePage.setPage}
         />
       )}
+      <DocumentPreviewDialog
+        isOpen={previewInvoice !== null}
+        title={`Invoice ${previewInvoice?.invoice_number ?? ''}`}
+        fileName={`${previewInvoice?.invoice_number ?? 'invoice'}.pdf`}
+        url={previewInvoice ? `/api/customer/invoices/${previewInvoice.invoice_id}/download` : null}
+        mimeType="application/pdf"
+        onClose={() => setPreviewInvoice(null)}
+      />
     </section>
   )
 }

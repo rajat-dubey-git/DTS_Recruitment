@@ -1,6 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { CheckCircle, Download, FileCheck2, FileText, Info, Plus, Send, Trash2 } from 'lucide-react'
+import { CheckCircle, Download, Eye, FileCheck2, FileText, Info, Plus, Send, Trash2 } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { workspaceApi } from '../api/workspace'
 import type {
@@ -10,6 +10,7 @@ import type {
   AgreementServiceLineInput,
 } from '../api/workspace'
 import AgreementSampleTemplateModal from '../components/AgreementSampleTemplateModal'
+import DocumentPreviewDialog from '../components/DocumentPreviewDialog'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
@@ -72,6 +73,7 @@ function AgreementDetailPanel({
   const { user } = useAuth()
   const [signatureName, setSignatureName] = useState(user?.fullName ?? '')
   const [signatureConsent, setSignatureConsent] = useState(false)
+  const [previewKind, setPreviewKind] = useState<'draft' | 'signed' | null>(null)
 
   useEffect(() => {
     let active = true
@@ -212,9 +214,18 @@ function AgreementDetailPanel({
           </div>
 
           {detail.version?.canDownloadDraft || detail.version?.canDownloadSignedCopy ? (
-            <button type="button" className="btn btn-outline" onClick={downloadReference} disabled={busy}>
-              <Download size={15} /> Agreement PDF
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setPreviewKind(detail.version?.canDownloadSignedCopy ? 'signed' : 'draft')}
+              >
+                <Eye size={15} /> View agreement
+              </button>
+              <button type="button" className="btn btn-outline" onClick={downloadReference} disabled={busy}>
+                <Download size={15} /> Download PDF
+              </button>
+            </div>
           ) : (
             <span className="agreement-status" title="The agreement PDF is not ready yet">PDF pending</span>
           )}
@@ -305,6 +316,16 @@ function AgreementDetailPanel({
           </div>
         </>
       )}
+      <DocumentPreviewDialog
+        isOpen={previewKind !== null}
+        title={`${detail?.agreement.agreementNumber ?? 'Agreement'} ${previewKind ?? ''}`}
+        fileName={`${detail?.agreement.agreementNumber ?? 'agreement'}-v${detail?.version?.versionNumber ?? ''}-${previewKind ?? 'draft'}.pdf`}
+        url={previewKind && detail?.version
+          ? `/api/agreements/customer/${agreementId}/versions/${detail.version.agreementVersionId}/${previewKind}.pdf`
+          : null}
+        mimeType="application/pdf"
+        onClose={() => setPreviewKind(null)}
+      />
     </section>
   )
 }
@@ -320,6 +341,7 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [showSampleTemplate, setShowSampleTemplate] = useState(false)
+  const [previewAgreement, setPreviewAgreement] = useState<AgreementListItem | null>(null)
   const requestKey = useRef<string | null>(null)
   const [filter, setFilter] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
@@ -696,9 +718,16 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
             </Link>
             <div className="agreement-row-actions">
               {agreement.has_signed_document || agreement.has_draft_document ? (
-                <button type="button" className="btn btn-outline" onClick={() => void downloadReferencePdf(agreement)}>
-                  <Download size={14} /> Agreement PDF
-                </button>
+                <>
+                  {agreement.agreement_version_id && (
+                    <button type="button" className="btn btn-outline" onClick={() => setPreviewAgreement(agreement)}>
+                      <Eye size={14} /> View agreement
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-outline" onClick={() => void downloadReferencePdf(agreement)}>
+                    <Download size={14} /> Agreement PDF
+                  </button>
+                </>
               ) : (
                 <span className="agreement-status" title="The agreement PDF is not ready yet">PDF pending</span>
               )}
@@ -727,6 +756,16 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
       {mode === 'create-service' && showSampleTemplate && (
         <AgreementSampleTemplateModal onClose={() => setShowSampleTemplate(false)} />
       )}
+      <DocumentPreviewDialog
+        isOpen={previewAgreement !== null}
+        title={`Agreement ${previewAgreement?.agreement_number ?? ''}`}
+        fileName={`${previewAgreement?.agreement_number ?? 'agreement'}-v${previewAgreement?.version_number ?? ''}.pdf`}
+        url={previewAgreement?.agreement_version_id
+          ? `/api/agreements/customer/${previewAgreement.agreement_id}/versions/${previewAgreement.agreement_version_id}/${previewAgreement.has_signed_document ? 'signed' : 'draft'}.pdf`
+          : null}
+        mimeType="application/pdf"
+        onClose={() => setPreviewAgreement(null)}
+      />
     </div>
   )
 }

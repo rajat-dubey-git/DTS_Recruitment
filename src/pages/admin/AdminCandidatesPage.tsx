@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Download, Mail, Search, ShieldCheck, UserRound } from 'lucide-react'
+import { Download, Eye, Mail, Search, ShieldCheck, UserRound } from 'lucide-react'
 import PaginationControls, { useListPagination } from '../../components/PaginationControls'
+import DocumentPreviewDialog from '../../components/DocumentPreviewDialog'
 import { useToast } from '../../context/ToastContext'
 import { formatDateTime } from '../../utils/dateTime'
 
@@ -72,6 +73,7 @@ export default function AdminCandidatesPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [details, setDetails] = useState<CandidateDetails | null>(null)
   const [reviewDocumentId, setReviewDocumentId] = useState<number | null>(null)
+  const [previewDocument, setPreviewDocument] = useState<CandidateDocument | null>(null)
   const [verificationStatus, setVerificationStatus] = useState<'VERIFIED' | 'REJECTED'>('VERIFIED')
   const [malwareScanStatus, setMalwareScanStatus] = useState<'CLEAN' | 'REJECTED' | 'ERROR'>('CLEAN')
   const [scanConfirmed, setScanConfirmed] = useState(false)
@@ -270,6 +272,13 @@ export default function AdminCandidatesPage() {
                             <p className="text-xs text-slate-500">{document.verification_status} · Security scan {document.malware_scan_status} · {formatDateTime(document.uploaded_at)}</p>
                           </div>
                           <div className="flex gap-2">
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              onClick={() => setPreviewDocument(document)}
+                            >
+                              <Eye size={14} /> View
+                            </button>
                             <a className="btn btn-outline" href={`/api/admin/candidates/${selectedId}/documents/${document.document_id}/download`}>
                               <Download size={14} /> Download for review
                             </a>
@@ -323,6 +332,16 @@ export default function AdminCandidatesPage() {
           )}
         </section>
       </div>
+      <DocumentPreviewDialog
+        isOpen={previewDocument !== null}
+        title="Candidate resume"
+        fileName={previewDocument?.file_name ?? ''}
+        url={previewDocument && selectedId !== null
+          ? `/api/admin/candidates/${selectedId}/documents/${previewDocument.document_id}/download`
+          : null}
+        mimeType="application/pdf"
+        onClose={() => setPreviewDocument(null)}
+      />
     </div>
   )
 }
