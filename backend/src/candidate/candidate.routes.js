@@ -25,6 +25,13 @@ import {
   listMyOffers,
   respondToMyOffer,
 } from '../offers/offer.controller.js'
+import {
+  getCandidateDocumentRequest,
+  listCandidateDocumentRequests,
+  submitCandidateDocumentRequest,
+  uploadCandidateApplicationDocument,
+} from '../documents/application-document.controller.js'
+import { uploadApplicationDocument } from '../documents/application-document.upload.js'
 
 const router = Router()
 
@@ -48,6 +55,14 @@ router.post('/requirements/:requirementId/apply', applyForRequirement)
 router.get('/applications', getMyApplications)
 router.get('/applications/:applicationId/timeline', getMyApplicationTimeline)
 router.post('/applications/:applicationId/withdraw', withdrawApplication)
+router.get('/document-requests', listCandidateDocumentRequests)
+router.get('/document-requests/:requestId', getCandidateDocumentRequest)
+router.post(
+  '/document-requests/:requestId/items/:itemId/file',
+  uploadApplicationDocument,
+  uploadCandidateApplicationDocument,
+)
+router.post('/document-requests/:requestId/submit', submitCandidateDocumentRequest)
 router.get('/offers', listMyOffers)
 router.get('/offers/:offerId/download', downloadMyOffer)
 router.post('/offers/:offerId/respond', respondToMyOffer)

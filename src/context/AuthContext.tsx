@@ -7,7 +7,8 @@ type AuthContextValue = {
   user: AuthUser | null
   isLoading: boolean
   sessionError: string | null
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string) => Promise<AuthUser>
+  completeFirstLoginPasswordChange: (password: string, confirmPassword: string) => Promise<void>
   logout: () => Promise<void>
   refreshSession: () => Promise<void>
 }
@@ -58,11 +59,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(signedInUser)
         setSessionError(null)
       }
+      return signedInUser
     } finally {
       if (requestId === sessionRequestId.current) {
         setIsLoading(false)
       }
     }
+  }, [])
+
+  const completeFirstLoginPasswordChange = useCallback(async (password: string, confirmPassword: string) => {
+    await authApi.changeFirstLoginPassword(password, confirmPassword)
+    setUser((current) => current ? { ...current, mustChangePassword: false } : current)
   }, [])
 
   const logout = useCallback(async () => {
@@ -74,8 +81,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, isLoading, sessionError, login, logout, refreshSession }),
-    [user, isLoading, sessionError, login, logout, refreshSession],
+    () => ({
+      user,
+      isLoading,
+      sessionError,
+      login,
+      completeFirstLoginPasswordChange,
+      logout,
+      refreshSession,
+    }),
+    [user, isLoading, sessionError, login, completeFirstLoginPasswordChange, logout, refreshSession],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

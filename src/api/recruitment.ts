@@ -28,6 +28,14 @@ export async function fetchRecruiterRequirements(): Promise<{ requirements: Recr
   return handleResponse(res)
 }
 
+export async function fetchRecruiterRequirementDetails(requirementId: number): Promise<{ requirement: RecruiterRequirement }> {
+  const res = await fetch(`${API_BASE}/recruiter/requirements/${requirementId}`, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+  })
+  return handleResponse(res)
+}
+
 export async function fetchRequirementSubmissions(requirementId: number): Promise<{ submissions: RequirementSubmission[] }> {
   const res = await fetch(`${API_BASE}/recruiter/requirements/${requirementId}/submissions`, {
     headers: { 'Content-Type': 'application/json' },

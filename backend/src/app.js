@@ -83,7 +83,7 @@ app.use((error, _req, res, next) => {
       : isPayloadTooLarge
         ? 'Request body exceeds the allowed size.'
       : isMulterError
-        ? (error.code === 'LIMIT_FILE_SIZE' ? 'PDF must not exceed 50 MB.' : 'Unable to process the uploaded file.')
+        ? (error.code === 'LIMIT_FILE_SIZE' ? 'Uploaded file exceeds the allowed size.' : 'Unable to process the uploaded file.')
       : databaseError?.message ?? 'Internal server error.',
   })
 })

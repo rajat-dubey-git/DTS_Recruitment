@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { workspaceApi } from '../api/workspace'
 import { useToast } from '../context/ToastContext'
+import { useNavigate } from 'react-router-dom'
 
 type CandidateDraft = {
   draftId: number
@@ -83,6 +84,7 @@ export default function RecruiterCandidateIntakePage() {
   const [message, setMessage] = useState('')
   const showToast = useToast()
   const readyCount = candidates.filter(isCandidateReady).length
+  const navigate = useNavigate()
 
   const updateCandidate = (index: number, patch: Partial<CandidateDraft>) => {
     setCandidates((current) => current.map((candidate, candidateIndex) => (

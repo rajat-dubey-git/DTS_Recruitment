@@ -27,8 +27,8 @@ export default function LoginPage() {
   const submit = async (values: FormValues) => {
     setError('')
     try {
-      await login(values.email, values.password)
-      navigate('/app/dashboard')
+      const signedInUser = await login(values.email, values.password)
+      navigate(signedInUser.mustChangePassword ? '/first-login' : '/app/dashboard')
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : 'Unable to sign in.')
     }

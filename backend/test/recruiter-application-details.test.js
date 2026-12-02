@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getRecruiterApplicationDetails } from '../src/recruiter/recruiter.controller.js'
+import {
+  getRecruiterApplicationDetails,
+  getRecruiterRequirements,
+} from '../src/recruiter/recruiter.controller.js'
 import { pool } from '../src/config/db.js'
 
 function response() {
@@ -90,6 +93,58 @@ test('does not query application history outside the recruiter assignment scope'
 
     assert.equal(forwardedError?.statusCode, 404)
     assert.equal(historyQueries, 0)
+  } finally {
+    pool.execute = originalExecute
+  }
+})
+
+test('returns the complete description for an assigned requirement', async () => {
+  const originalExecute = pool.execute
+  const description = `${'Complete job description. '.repeat(100)}Final requirement details.`
+  const requirement = {
+    requirement_id: 12,
+    requirement_code: 'REQ-12',
+    job_title: 'Engineer',
+    job_description: description,
+  }
+
+  try {
+    pool.execute = async (_sql, params) => {
+      assert.deepEqual(params, [0, 7, 7, 12])
+      return [[requirement], []]
+    }
+
+    const res = response()
+    let forwardedError
+    await getRecruiterRequirements(
+      { params: { requirementId: '12' }, authUser: { role: 'RECRUITER', user_id: 7 } },
+      res,
+      (error) => { forwardedError = error },
+    )
+
+    assert.equal(forwardedError, undefined)
+    assert.equal(res.body.requirement.job_description, description)
+  } finally {
+    pool.execute = originalExecute
+  }
+})
+
+test('does not expose full requirement details to an unassigned recruiter', async () => {
+  const originalExecute = pool.execute
+
+  try {
+    pool.execute = async () => [[], []]
+
+    const res = response()
+    let forwardedError
+    await getRecruiterRequirements(
+      { params: { requirementId: '12' }, authUser: { role: 'RECRUITER', user_id: 8 } },
+      res,
+      (error) => { forwardedError = error },
+    )
+
+    assert.equal(forwardedError, undefined)
+    assert.equal(res.statusCode, 404)
   } finally {
     pool.execute = originalExecute
   }

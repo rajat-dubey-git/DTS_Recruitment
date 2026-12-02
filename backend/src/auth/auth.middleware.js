@@ -33,7 +33,7 @@ export async function requireAuth(req, res, next) {
 
   try {
     const [rows] = await pool.execute(
-      `SELECT u.user_id, u.full_name, u.email, u.role, u.status
+      `SELECT u.user_id, u.full_name, u.email, u.role, u.status, u.must_change_password
        FROM users u
        INNER JOIN user_sessions s ON s.user_id = u.user_id
        WHERE u.user_id = ?
@@ -64,6 +64,18 @@ export async function requireAuth(req, res, next) {
 
     req.authUser = user
     req.authSessionId = Number(payload.sid)
+
+    const allowedDuringPasswordChange = req.baseUrl === '/api/auth'
+      && (
+        (req.method === 'GET' && req.path === '/me')
+        || (req.method === 'POST' && req.path === '/first-login/change-password')
+      )
+    if (user.must_change_password && !allowedDuringPasswordChange) {
+      return res.status(403).json({
+        code: 'PASSWORD_CHANGE_REQUIRED',
+        message: 'Create a new password before using the application.',
+      })
+    }
 
     return next()
   } catch (error) {

@@ -7,6 +7,7 @@ export type AuthUser = {
   fullName: string
   email: string
   role: Role
+  mustChangePassword: boolean
 }
 
 type UserResponse = { user: AuthUser }
@@ -47,6 +48,14 @@ export const authApi = {
       await http.post('/auth/invitations/accept', { token, password })
     } catch (error) {
       throw new Error(errorMessage(error, 'Unable to set your password. Request a new invitation.'))
+    }
+  },
+
+  async changeFirstLoginPassword(password: string, confirmPassword: string) {
+    try {
+      await http.post('/auth/first-login/change-password', { password, confirmPassword })
+    } catch (error) {
+      throw new Error(errorMessage(error, 'Unable to update your password. Please try again.'))
     }
   },
 

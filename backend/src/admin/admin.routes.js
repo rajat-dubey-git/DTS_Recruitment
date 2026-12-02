@@ -4,6 +4,7 @@ import {
   downloadAdminCandidateDocument,
   getAdminCandidateDetails,
   listAdminCandidates,
+  resendAdminCandidateCredentials,
   reviewAdminCandidateDocument,
 } from './candidate.controller.js'
 import {
@@ -61,6 +62,7 @@ router.get('/candidates', listAdminCandidates)
 router.get('/candidates/:candidateId', getAdminCandidateDetails)
 router.get('/candidates/:candidateId/documents/:documentId/download', downloadAdminCandidateDocument)
 router.patch('/candidates/:candidateId/documents/:documentId/review', reviewAdminCandidateDocument)
+router.post('/candidates/:candidateId/resend-credentials', resendAdminCandidateCredentials)
 router.get('/customers', listCustomers)
 router.get('/customer-addresses', listCustomerAddresses)
 router.get('/customer-contacts', listCustomerContacts)

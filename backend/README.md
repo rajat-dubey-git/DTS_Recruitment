@@ -163,6 +163,7 @@ Allowlisted create endpoints are available for customers, skills, service types,
 Recruiter endpoints (require an active RECRUITER or ADMIN session):
 
 - `GET /api/recruiter/requirements`
+- `GET /api/recruiter/requirements/:requirementId` (full assigned-requirement details)
 - `GET /api/recruiter/requirements/:requirementId/submissions`
 - `GET /api/recruiter/candidates?requirementId=...` and `GET /api/recruiter/candidates/:candidateId?requirementId=...` (require an assigned requirement for recruiters)
 - `GET /api/recruiter/candidates/:candidateId/resume` (requires an authorized assignment; recruiter-added resumes may be pending scan status)
@@ -174,6 +175,11 @@ Recruiter endpoints (require an active RECRUITER or ADMIN session):
 - `POST /api/recruiter/interviews`
 - `PATCH /api/recruiter/interviews/:interviewId/status`
 - `POST /api/recruiter/resume-shares`
+- `GET` and `POST /api/recruiter/applications/:applicationId/document-requests`
+- `GET /api/recruiter/applications/:applicationId/document-requests/:requestId`
+- `GET /api/recruiter/applications/:applicationId/documents/:fileId/download`
+- `PATCH /api/recruiter/applications/:applicationId/documents/:fileId/review`
+- `POST /api/recruiter/applications/:applicationId/document-requests/:requestId/share`
 
 Customer endpoints (require an active CUSTOMER session and are scoped to that account):
 
@@ -197,6 +203,14 @@ Candidate endpoints (require an active CANDIDATE session):
 - `GET /api/candidate/requirements` and `POST /api/candidate/requirements/:requirementId/apply`
 - `GET /api/candidate/applications`, `GET /api/candidate/applications/:applicationId/timeline`, and `POST /api/candidate/applications/:applicationId/withdraw`
 - `GET` and `POST /api/candidate/resume`, plus `GET /api/candidate/resume/download`
+- `GET /api/candidate/document-requests` and `/api/candidate/document-requests/:requestId`
+- `POST /api/candidate/document-requests/:requestId/items/:itemId/file`
+- `POST /api/candidate/document-requests/:requestId/submit`
+
+Customer document-share endpoints (require an active CUSTOMER session scoped to the recipient contact):
+
+- `GET /api/customer/document-shares`
+- `GET /api/customer/document-shares/:shareId/download`
 
 Admin candidate review endpoints (require an active ADMIN session):
 
@@ -206,6 +220,6 @@ Admin candidate review endpoints (require an active ADMIN session):
 
 Creating a CANDIDATE invitation through `POST /api/admin/users/invitations` also creates or links the corresponding `candidates` record inside the same database transaction. Candidate invitations require a valid mobile number. Existing candidate accounts and legacy profiles are reconciled by the backend using the existing unique email and `user_id` relationships; no schema change is required. If a legacy candidate account has no profile and no valid mobile number, update the account's mobile number from **Admin → Users** before the candidate retries dashboard access.
 
-Candidate resume files are stored under the configured private storage root. Generated invoice PDFs are saved under its `invoice` directory before they are downloaded. Candidate portal uploads remain pending until an administrator attests to external verification and malware scanning. Recruiter-added resumes can be shared after explicit candidate consent without admin review; they remain marked pending and are not malware-scanned by the application. Customers see a warning before opening those resumes. Upload only files that are trusted and authorized to share.
+Candidate resumes, requested application documents, and generated agreement/invoice PDFs use the shared `PRIVATE_FILE_STORAGE_PATH` root. For local development, set it to the repository's `DTS_Private_Storage` directory; application documents are organized under `candidates/<candidateId>/applications/<applicationId>/documents` and are never served from the public frontend. Generated invoice PDFs are saved under the root's `invoice` directory. Candidate portal uploads remain pending until an administrator attests to external verification and malware scanning. Recruiter-added resumes can be shared after explicit candidate consent without admin review; they remain marked pending and are not malware-scanned by the application. Customers see a warning before opening those resumes. Upload only files that are trusted and authorized to share.
 
 Run `npm test` for the focused candidate-account-linking tests, `npm run check` for backend syntax validation, and `npm run build` at the repository root for the frontend type-check/build.

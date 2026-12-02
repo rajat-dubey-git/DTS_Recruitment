@@ -2,6 +2,7 @@ node_modules/
 dist/
 backend/.env
 backend/node_modules
+backend/checkdb_tables.cjs
 changes.md
 now_01.md
 now.md
@@ -17,4 +18,6 @@ DTS_Private_Storage/
 DTS_Solutions_Architectire_Blueprint/
 BRD.md
 FRD.md
+docs/
+checkdb/
 

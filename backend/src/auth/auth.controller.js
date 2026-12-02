@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { pool } from '../config/db.js'
+import { validateFirstLoginPassword } from './password-policy.js'
 import {
   ACCESS_COOKIE_NAME,
   REFRESH_COOKIE_NAME,
@@ -18,6 +19,7 @@ function toUser(row) {
     fullName: row.full_name,
     email: row.email,
     role: row.role,
+    mustChangePassword: Boolean(row.must_change_password),
   }
 }
 
@@ -31,7 +33,7 @@ export async function login(req, res, next) {
     }
 
     const [rows] = await pool.execute(
-      `SELECT user_id, full_name, email, password_hash, role, status
+      `SELECT user_id, full_name, email, password_hash, role, status, must_change_password
        FROM users
        WHERE email = ?
        LIMIT 1`,
@@ -83,6 +85,57 @@ export async function login(req, res, next) {
     return res.json({ user: toUser(user) })
   } catch (error) {
     return next(error)
+  }
+}
+
+export async function changeFirstLoginPassword(req, res, next) {
+  const connection = await pool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [rows] = await connection.execute(
+      `SELECT user_id, role, status, mobile, must_change_password
+       FROM users
+       WHERE user_id = ?
+       LIMIT 1
+       FOR UPDATE`,
+      [req.authUser.user_id],
+    )
+    const user = rows[0]
+    if (!user || user.status !== 'ACTIVE') {
+      throw Object.assign(new Error('Candidate account is not active.'), { statusCode: 401 })
+    }
+    if (user.role !== 'CANDIDATE') {
+      throw Object.assign(new Error('Only candidate accounts can use first-login password setup.'), { statusCode: 403 })
+    }
+    if (!user.must_change_password) {
+      throw Object.assign(new Error('First-login password setup is not required for this account.'), { statusCode: 409 })
+    }
+
+    validateFirstLoginPassword(
+      req.body?.password,
+      req.body?.confirmPassword,
+      user.mobile,
+    )
+    const passwordHash = await bcrypt.hash(req.body.password, 12)
+    await connection.execute(
+      `UPDATE users
+       SET password_hash = ?, must_change_password = 0
+       WHERE user_id = ? AND must_change_password = 1`,
+      [passwordHash, user.user_id],
+    )
+    await connection.execute(
+      `INSERT INTO audit_logs
+        (actor_user_id, action_code, entity_name, entity_id, ip_address)
+       VALUES (?, 'CANDIDATE_FIRST_LOGIN_PASSWORD_CHANGED', 'users', ?, ?)`,
+      [user.user_id, String(user.user_id), req.ip || null],
+    )
+    await connection.commit()
+    return res.json({ message: 'Your password has been updated. You can now continue to your dashboard.' })
+  } catch (error) {
+    await connection.rollback()
+    return next(error)
+  } finally {
+    connection.release()
   }
 }
 

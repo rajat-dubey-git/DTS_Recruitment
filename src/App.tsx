@@ -69,6 +69,7 @@ import AdminInvoicesPage from './pages/admin/AdminInvoicesPage'
 import AdminOffersPage from './pages/admin/AdminOffersPage'
 import CustomerAgreementsPage from './pages/CustomerAgreementsPage'
 import RecruiterWorkspacePage from './pages/RecruiterWorkspacePage'
+import RecruiterRequirementDetailsPage from './pages/RecruiterRequirementDetailsPage'
 import RecruiterCandidatesPage from './pages/RecruiterCandidatesPage'
 import RecruiterCandidateIntakePage from './pages/RecruiterCandidateIntakePage'
 import RecruiterApplicationsPage from './pages/RecruiterApplicationsPage'
@@ -85,6 +86,9 @@ import CandidateResumePage from './pages/CandidateResumePage'
 import CandidateProfilePage from './pages/CandidateProfilePage'
 import CandidateApplicationsPage from './pages/CandidateApplicationsPage'
 import CandidateOffersPage from './pages/CandidateOffersPage'
+import FirstLoginPasswordPage from './pages/FirstLoginPasswordPage'
+import CandidateDocumentRequestsPage from './pages/CandidateDocumentRequestsPage'
+import CustomerDocumentSharesPage from './pages/CustomerDocumentSharesPage'
 import CandidateRequirementsPage from './pages/CandidateRequirementsPage'
 import RequirementIntakePage from './pages/RequirementIntakePage'
 import UserRequestsPage from './pages/UserRequestsPage'
@@ -105,6 +109,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/first-login" element={<FirstLoginPasswordPage />} />
       <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
       <Route path="/requirement-form/:token" element={<RequirementIntakePage />} />
 
@@ -130,6 +135,7 @@ export default function App() {
             <Route path="/app/agreements/:agreementId" element={<CustomerAgreementsPage mode="agreements" />} />
             <Route path="/app/create-service" element={<CustomerAgreementsPage mode="create-service" />} />
             <Route path="/app/candidates" element={<CustomerCandidatesPage />} />
+            <Route path="/app/customer/document-shares" element={<CustomerDocumentSharesPage />} />
             <Route path="/app/job-profiles" element={<CustomerJobProfilesPage />} />
             <Route path="/app/my-requirements" element={<CustomerRequirementsPage />} />
             <Route path="/app/my-requirements/request/:intakeId" element={<CustomerRequirementDetailPage />} />
@@ -141,6 +147,7 @@ export default function App() {
 
           <Route element={<RecruiterRoute />}>
             <Route path="/app/assigned-requirements" element={<RecruiterWorkspacePage />} />
+            <Route path="/app/recruiter/requirements/:requirementId" element={<RecruiterRequirementDetailsPage />} />
             <Route path="/app/recruiter/candidate-intake" element={<RecruiterCandidateIntakePage />} />
             <Route path="/app/recruiter/candidates" element={<RecruiterCandidatesPage />} />
             <Route path="/app/recruiter/applications" element={<RecruiterApplicationsPage />} />
@@ -151,6 +158,7 @@ export default function App() {
             <Route path="/app/candidate/resume" element={<CandidateResumePage />} />
             <Route path="/app/candidate/requirements" element={<CandidateRequirementsPage />} />
             <Route path="/app/candidate/applications" element={<CandidateApplicationsPage />} />
+            <Route path="/app/candidate/document-requests" element={<CandidateDocumentRequestsPage />} />
             <Route path="/app/candidate/offers" element={<CandidateOffersPage />} />
           </Route>
 

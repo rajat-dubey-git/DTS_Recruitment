@@ -12,7 +12,11 @@ import {
   isResumeDocumentShareable,
 } from './resume-sharing.service.js'
 import { createRecruiterCandidateBatch } from './candidate-intake.service.js'
-import { sendCandidateLifecycleEmail } from '../services/email.service.js'
+import {
+  sendCandidateAccountCredentialsEmail,
+  sendCandidateLifecycleEmail,
+} from '../services/email.service.js'
+import { ensureCandidateLoginAccount } from '../candidate/account-provisioning.js'
 import { assertInterviewSchedulingAllowed } from './application-workflow.js'
 import { dateTimeLocalToSql, formatDateTime, parseDateTimeLocal } from '../date-time.js'
 
@@ -63,6 +67,12 @@ export async function getRecruiterRequirements(req, res, next) {
   try {
     const userId = req.authUser.user_id;
     const isAdmin = req.authUser.role === 'ADMIN';
+    const requirementId = req.params.requirementId === undefined
+      ? null
+      : Number(req.params.requirementId);
+    if (requirementId !== null && (!Number.isSafeInteger(requirementId) || requirementId < 1)) {
+      return res.status(400).json({ message: 'Invalid requirement ID.' });
+    }
 
     const sql = `
       SELECT
@@ -129,14 +139,24 @@ export async function getRecruiterRequirements(req, res, next) {
                 AND ra.unassigned_at IS NULL
             )`
         }
+        ${requirementId === null ? '' : 'AND r.requirement_id = ?'}
 
       ORDER BY r.created_at DESC
     `;
 
+    const values = isAdmin ? [1, userId] : [0, userId, userId];
+    if (requirementId !== null) values.push(requirementId);
     const [requirements] = await pool.execute(
       sql,
-      isAdmin ? [1, userId] : [0, userId, userId],
+      values,
     );
+
+    if (requirementId !== null) {
+      if (!requirements[0]) {
+        return res.status(404).json({ message: 'Requirement not found or not assigned to you.' });
+      }
+      return res.json({ requirement: requirements[0] });
+    }
 
     return res.json({ requirements });
   } catch (error) {
@@ -162,6 +182,7 @@ export async function getRequirementSubmissions(req, res, next) {
     const [submissions] = await pool.execute(
       `SELECT
         a.application_id,
+        a.application_number,
         a.requirement_id,
         a.candidate_id,
         a.status AS application_status,
@@ -351,6 +372,8 @@ export async function getRecruiterApplicationDetails(req, res, next) {
 
 export async function updateRecruiterApplicationStatus(req, res, next) {
   const connection = await pool.getConnection()
+  let transactionStarted = false
+  let candidateAccount = null
   try {
     const applicationId = Number(req.params.applicationId)
     const nextStatus = req.body?.status
@@ -374,11 +397,16 @@ export async function updateRecruiterApplicationStatus(req, res, next) {
     if (reason.length > 500) throw httpError(400, 'Status reason must be 500 characters or fewer.')
 
     await connection.beginTransaction()
+    transactionStarted = true
     const scope = applicationScope(req)
     const [applications] = await connection.execute(
-      `SELECT a.status, c.user_id AS candidate_user_id,
-              c.email AS candidate_email, CONCAT_WS(' ', c.first_name, c.last_name) AS candidate_name,
+      `SELECT a.status, c.candidate_id, c.first_name, c.last_name,
+              c.email AS candidate_email, c.mobile AS candidate_mobile,
+              c.user_id AS candidate_user_id,
+              CONCAT_WS(' ', c.first_name, c.last_name) AS candidate_name,
               candidate_user.status AS candidate_user_status,
+              candidate_user.role AS candidate_user_role,
+              candidate_user.email AS candidate_user_email,
               r.requirement_id, r.requirement_number, r.job_title, agreement.customer_id,
               EXISTS (
                 SELECT 1
@@ -408,6 +436,20 @@ export async function updateRecruiterApplicationStatus(req, res, next) {
       throw httpError(409, `An application cannot move from ${currentStatus} to ${nextStatus}.`)
     }
 
+    if (nextStatus === 'SELECTED') {
+      candidateAccount = await ensureCandidateLoginAccount(connection, {
+        candidate_id: application.candidate_id,
+        first_name: application.first_name,
+        last_name: application.last_name,
+        email: application.candidate_email,
+        mobile: application.candidate_mobile,
+        user_id: application.candidate_user_id,
+        user_role: application.candidate_user_role,
+        user_email: application.candidate_user_email,
+        user_status: application.candidate_user_status,
+      })
+    }
+
     await connection.execute(
       'UPDATE applications SET status = ? WHERE application_id = ?',
       [nextStatus, applicationId],
@@ -430,9 +472,9 @@ export async function updateRecruiterApplicationStatus(req, res, next) {
         [selection.insertId],
       )
     }
-    if (application.candidate_user_id && application.candidate_user_status === 'ACTIVE') {
+    if (candidateAccount && (candidateAccount.created || candidateAccount.userStatus === 'ACTIVE')) {
       await createNotification(connection, {
-        userId: application.candidate_user_id,
+        userId: candidateAccount.userId,
         type: 'APPLICATION_STATUS_CHANGED',
         title: `Application ${nextStatus.toLowerCase()}: ${application.requirement_number}`,
         message: `Your application for ${application.job_title} changed to ${nextStatus.replace(/_/g, ' ')}.`,
@@ -448,25 +490,47 @@ export async function updateRecruiterApplicationStatus(req, res, next) {
       })
     }
     await connection.commit()
+    transactionStarted = false
     const sender = req.authUser.role === 'RECRUITER'
       ? { name: req.authUser.full_name, email: req.authUser.email }
       : { name: application.recruiter_name, email: application.recruiter_email }
-    const email = await sendCandidateLifecycleEmail({
-      to: application.candidate_email,
-      candidateName: application.candidate_name,
-      recruiterName: sender.name,
-      recruiterEmail: sender.email,
-      subject: `Application update: ${application.job_title}`,
-      message: `Your application for ${application.job_title} (${application.requirement_number}) is now ${nextStatus.replace(/_/g, ' ')}.${reason ? ` Recruiter note: ${reason}` : ''}`,
-    })
+    let email
+    if (candidateAccount?.created) {
+      try {
+        await sendCandidateAccountCredentialsEmail({
+          to: application.candidate_email,
+          candidateName: application.candidate_name,
+          loginEmail: candidateAccount.email,
+          initialPassword: candidateAccount.initialPassword,
+        })
+        email = { sent: true }
+      } catch (error) {
+        console.error('Candidate credential email delivery failed:', error?.code ?? error?.name ?? 'unknown error')
+        email = {
+          sent: false,
+          warning: `The selection and account were saved, but credentials could not be delivered. An administrator can resend them while first-login password change is still required. ${error.message}`,
+        }
+      }
+    } else {
+      email = await sendCandidateLifecycleEmail({
+        to: application.candidate_email,
+        candidateName: application.candidate_name,
+        recruiterName: sender.name,
+        recruiterEmail: sender.email,
+        subject: `Application update: ${application.job_title}`,
+        message: `Your application for ${application.job_title} (${application.requirement_number}) is now ${nextStatus.replace(/_/g, ' ')}.${reason ? ` Recruiter note: ${reason}` : ''}`,
+      })
+    }
     return res.json({
       message: 'Application status updated.',
       status: nextStatus,
       emailSent: email.sent,
       emailWarning: email.warning,
+      accountCreated: candidateAccount?.created ?? false,
+      ...(candidateAccount?.created ? { loginEmail: candidateAccount.email } : {}),
     })
   } catch (error) {
-    await connection.rollback()
+    if (transactionStarted) await connection.rollback()
     return next(error)
   } finally {
     connection.release()

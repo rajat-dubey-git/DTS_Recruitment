@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Activity, Search } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Activity, FileText, Search } from 'lucide-react'
 import {
   fetchRecruiterApplicationDetails,
   fetchRecruiterApplications,
@@ -9,6 +10,7 @@ import {
 import { offerApi } from '../api/offers'
 import OfferUploadForm from '../components/OfferUploadForm'
 import RecruiterCandidateDetailsModal from '../components/RecruiterCandidateDetailsModal'
+import RecruiterApplicationDocumentsDialog from '../components/RecruiterApplicationDocumentsDialog'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
 import { useToast } from '../context/ToastContext'
 import type { RecruiterApplication } from '../types/recruitment'
@@ -39,6 +41,7 @@ function dateLabel(value: string) {
 }
 
 export default function RecruiterApplicationsPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [applications, setApplications] = useState<RecruiterApplication[]>([])
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
@@ -53,6 +56,7 @@ export default function RecruiterApplicationsPage() {
   const [historyLoadingId, setHistoryLoadingId] = useState<number | null>(null)
   const [historyErrors, setHistoryErrors] = useState<Record<number, string>>({})
   const [detailCandidate, setDetailCandidate] = useState<{ candidateId: number; requirementId: number } | null>(null)
+  const [documentsApplication, setDocumentsApplication] = useState<{ applicationId: number; applicationNumber: string } | null>(null)
   const showToast = useToast()
 
   const loadApplications = async (event?: FormEvent<HTMLFormElement>) => {
@@ -73,6 +77,42 @@ export default function RecruiterApplicationsPage() {
   useEffect(() => {
     void loadApplications()
   }, [])
+
+  useEffect(() => {
+    const applicationIdValue = searchParams.get('documentsFor')
+    if (!applicationIdValue) return
+
+    const applicationId = Number(applicationIdValue)
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('documentsFor')
+    let active = true
+    if (!Number.isSafeInteger(applicationId) || applicationId < 1) {
+      setError('The application document request link is invalid.')
+      setSearchParams(nextParams, { replace: true })
+      return () => { active = false }
+    }
+
+    fetchRecruiterApplicationDetails(applicationId)
+      .then(({ application }) => {
+        if (!active) return
+        if (!['SHORTLISTED', 'SELECTED'].includes(application.status)) {
+          setError('This application is no longer eligible for document review.')
+          return
+        }
+        setDocumentsApplication({
+          applicationId,
+          applicationNumber: application.application_number,
+        })
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to open the document request.')
+      })
+      .finally(() => {
+        if (active) setSearchParams(nextParams, { replace: true })
+      })
+
+    return () => { active = false }
+  }, [searchParams, setSearchParams])
 
   const customerOptions = [...new Set(applications.map((application) => application.company_name))].sort((a, b) => a.localeCompare(b))
   const visibleApplications = applications.filter((application) => (
@@ -209,6 +249,18 @@ export default function RecruiterApplicationsPage() {
                   {application.latest_interview_status && (
                     <small className="mt-2 block">Latest interview: {label(application.latest_interview_status)}</small>
                   )}
+                  {['SHORTLISTED', 'SELECTED'].includes(application.status) && (
+                    <button
+                      type="button"
+                      className="btn btn-outline mt-3"
+                      onClick={() => setDocumentsApplication({
+                        applicationId: application.application_id,
+                        applicationNumber: application.application_number,
+                      })}
+                    >
+                      <FileText size={15} /> Document requests and review
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-outline mt-3"
@@ -312,6 +364,13 @@ export default function RecruiterApplicationsPage() {
         requirementId={detailCandidate?.requirementId ?? null}
         onClose={() => setDetailCandidate(null)}
       />
+      {documentsApplication && (
+        <RecruiterApplicationDocumentsDialog
+          applicationId={documentsApplication.applicationId}
+          applicationNumber={documentsApplication.applicationNumber}
+          onClose={() => setDocumentsApplication(null)}
+        />
+      )}
     </div>
   )
 }

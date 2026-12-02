@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Briefcase,
   Search,
@@ -26,11 +27,14 @@ import {
 import { DocumentPreviewModal } from '../components/DocumentPreviewModal'
 import RecruiterCandidateDetailsModal from '../components/RecruiterCandidateDetailsModal'
 import DirectRequirementResumeUploadDialog from '../components/DirectRequirementResumeUploadDialog'
+import RecruiterApplicationDocumentsDialog from '../components/RecruiterApplicationDocumentsDialog'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
 import { useToast } from '../context/ToastContext'
 import { formatDate } from '../utils/dateTime'
 
 export default function RecruiterWorkspacePage() {
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [requirements, setRequirements] = useState<RecruiterRequirement[]>([])
   const [selectedReq, setSelectedReq] = useState<RecruiterRequirement | null>(null)
   const [submissions, setSubmissions] = useState<RequirementSubmission[]>([])
@@ -53,6 +57,10 @@ export default function RecruiterWorkspacePage() {
   const [previewCandidateName, setPreviewCandidateName] = useState('')
   const [previewExpiresAt, setPreviewExpiresAt] = useState<string | null>(null)
   const [detailCandidateId, setDetailCandidateId] = useState<number | null>(null)
+  const [documentsApplication, setDocumentsApplication] = useState<{
+    applicationId: number
+    applicationNumber: string
+  } | null>(null)
   const requirementPage = useListPagination(requirements)
   const submissionPage = useListPagination(submissions, selectedReq?.requirement_id)
   const candidatePage = useListPagination(
@@ -83,7 +91,11 @@ export default function RecruiterWorkspacePage() {
       const data = await fetchRecruiterRequirements()
       setRequirements(data.requirements)
       if (data.requirements.length > 0 && !selectedReq) {
-        setSelectedReq(data.requirements[0])
+        const requestedRequirementId = Number(searchParams.get('requirementId'))
+        setSelectedReq(
+          data.requirements.find((requirement) => requirement.requirement_id === requestedRequirementId)
+          ?? data.requirements[0],
+        )
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to load requirements'
@@ -197,15 +209,13 @@ export default function RecruiterWorkspacePage() {
           </div>
           <div className="divide-y divide-slate-100 overflow-y-auto flex-1">
             {requirementPage.items.map((req) => {
-              const isSelected = selectedReq?.requirement_id === req.requirement_id
               return (
                 <button
                   type="button"
                   key={req.requirement_id}
-                  onClick={() => setSelectedReq(req)}
-                  className={`block w-full p-4 text-left transition-colors ${
-                    isSelected ? 'bg-blue-50/70 border-l-4 border-blue-600' : 'hover:bg-slate-50'
-                  }`}
+                  onClick={() => navigate(`/app/recruiter/requirements/${req.requirement_id}`)}
+                  aria-label={`View full details for ${req.job_title}`}
+                  className="block w-full p-4 text-left transition-colors hover:bg-slate-50"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-blue-600 tracking-wide uppercase">{req.requirement_code}</span>
@@ -239,7 +249,7 @@ export default function RecruiterWorkspacePage() {
               {/* Header */}
               <div className="p-5 border-b border-slate-200 bg-slate-50 flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-semibold px-2 py-0.5 rounded bg-blue-100 text-blue-800">
                       {selectedReq.requirement_code}
                     </span>
@@ -314,7 +324,7 @@ export default function RecruiterWorkspacePage() {
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <h4 className="font-bold text-slate-800 text-sm">{sub.candidate_name}</h4>
                               <span
                                 className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
@@ -336,13 +346,25 @@ export default function RecruiterWorkspacePage() {
                           </div>
 
                           {/* Share & Actions */}
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               onClick={() => setDetailCandidateId(sub.candidate_id)}
                               className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
                             >
                               <FileText className="w-3.5 h-3.5" /> Profile
                             </button>
+                            {['SHORTLISTED', 'SELECTED'].includes(sub.application_status) && (
+                              <button
+                                type="button"
+                                onClick={() => setDocumentsApplication({
+                                  applicationId: sub.application_id,
+                                  applicationNumber: sub.application_number,
+                                })}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+                              >
+                                <FileText className="w-3.5 h-3.5" /> Documents
+                              </button>
+                            )}
                             {sub.share_id && sub.share_is_valid ? (
                               <div className="flex items-center gap-2">
                                 <button
@@ -554,6 +576,13 @@ export default function RecruiterWorkspacePage() {
         requirementId={selectedReq?.requirement_id ?? null}
         onClose={() => setDetailCandidateId(null)}
       />
+      {documentsApplication && (
+        <RecruiterApplicationDocumentsDialog
+          applicationId={documentsApplication.applicationId}
+          applicationNumber={documentsApplication.applicationNumber}
+          onClose={() => setDocumentsApplication(null)}
+        />
+      )}
       {showDirectUpload && selectedReq && (
         <DirectRequirementResumeUploadDialog
           requirementId={selectedReq.requirement_id}

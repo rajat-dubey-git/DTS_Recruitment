@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises'
 import { pool } from '../config/db.js'
 import { resolvePrivateStoragePath } from '../agreements/document-storage.js'
 import { shareEligibleCandidateApplications } from '../recruiter/resume-sharing.service.js'
+import { resendCandidateCredentials } from './candidate-credentials.service.js'
 
 function httpError(statusCode, message) {
   return Object.assign(new Error(message), { statusCode })
@@ -20,6 +21,7 @@ export async function listAdminCandidates(req, res, next) {
       `SELECT c.candidate_id, c.candidate_code, c.first_name, c.last_name,
               c.email, c.mobile, c.current_city, c.current_state,
               c.total_experience_years, c.status,
+              u.email AS login_email, u.must_change_password,
               (SELECT COUNT(*) FROM applications a WHERE a.candidate_id = c.candidate_id) AS application_count,
               (SELECT cd.document_id FROM candidate_documents cd
                WHERE cd.candidate_id = c.candidate_id AND cd.document_type = 'RESUME' AND cd.is_current = 1
@@ -31,6 +33,7 @@ export async function listAdminCandidates(req, res, next) {
                WHERE cd.candidate_id = c.candidate_id AND cd.document_type = 'RESUME' AND cd.is_current = 1
                ORDER BY cd.uploaded_at DESC LIMIT 1) AS resume_malware_scan_status
        FROM candidates c
+       LEFT JOIN users u ON u.user_id = c.user_id
        ${searchClause}
        ORDER BY c.updated_at DESC, c.candidate_id DESC
        LIMIT 250`,
@@ -48,11 +51,14 @@ export async function getAdminCandidateDetails(req, res, next) {
     if (!Number.isSafeInteger(candidateId) || candidateId < 1) throw httpError(400, 'Invalid candidate ID.')
     const [[candidateRows], [education], [experience], [skills], [documents]] = await Promise.all([
       pool.execute(
-        `SELECT candidate_id, candidate_code, first_name, last_name, email, mobile,
-                date_of_birth, current_city, current_state, total_experience_years,
-                current_ctc, expected_ctc, notice_period_days, profile_summary, status,
-                created_at, updated_at
-         FROM candidates WHERE candidate_id = ? LIMIT 1`,
+        `SELECT c.candidate_id, c.candidate_code, c.first_name, c.last_name, c.email, c.mobile,
+                c.date_of_birth, c.current_city, c.current_state, c.total_experience_years,
+                c.current_ctc, c.expected_ctc, c.notice_period_days, c.profile_summary, c.status,
+                c.created_at, c.updated_at, u.email AS login_email,
+                u.must_change_password
+         FROM candidates c
+         LEFT JOIN users u ON u.user_id = c.user_id
+         WHERE c.candidate_id = ? LIMIT 1`,
         [candidateId],
       ),
       pool.execute(
@@ -149,6 +155,7 @@ export async function reviewAdminCandidateDocument(req, res, next) {
       || !Number.isSafeInteger(documentId) || documentId < 1) {
       throw httpError(400, 'Invalid candidate document.')
     }
+
     if (!['VERIFIED', 'REJECTED'].includes(verificationStatus)) {
       throw httpError(400, 'Select VERIFIED or REJECTED for document review.')
     }
@@ -205,5 +212,18 @@ export async function reviewAdminCandidateDocument(req, res, next) {
     return next(error)
   } finally {
     connection.release()
+  }
+}
+
+export async function resendAdminCandidateCredentials(req, res, next) {
+  try {
+    const candidateId = Number(req.params.candidateId)
+    if (!Number.isSafeInteger(candidateId) || candidateId < 1) {
+      throw httpError(400, 'Invalid candidate ID.')
+    }
+    const result = await resendCandidateCredentials(candidateId, req.authUser.user_id, req.ip)
+    return res.json(result)
+  } catch (error) {
+    return next(error)
   }
 }

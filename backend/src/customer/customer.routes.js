@@ -12,6 +12,10 @@ import {
   listCustomerInvoices,
   downloadCustomerInvoice,
 } from './customer.controller.js'
+import {
+  downloadCustomerSharedDocument,
+  listCustomerDocumentShares,
+} from '../documents/application-document.controller.js'
 
 const router = Router()
 
@@ -31,6 +35,8 @@ router.get('/job-profiles', listCustomerJobProfiles)
 router.get('/recruiters', listCustomerRecruiters)
 router.get('/interviews', listCustomerInterviews)
 router.get('/candidates', getCustomerSharedCandidates)
+router.get('/document-shares', listCustomerDocumentShares)
+router.get('/document-shares/:shareId/download', downloadCustomerSharedDocument)
 router.get('/candidates/:shareId', getCustomerSharedCandidateDetails)
 router.post('/candidates/:shareId/decision', submitCandidateDecision)
 router.get('/invoices', listCustomerInvoices)

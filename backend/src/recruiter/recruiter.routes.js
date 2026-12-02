@@ -20,6 +20,15 @@ import {
 import { createRecruiterOffer } from '../offers/offer.controller.js'
 import { offerPdfUpload } from '../offers/offer.upload.js'
 import { recruiterCandidateResumes } from './candidate-intake.upload.js'
+import {
+  createApplicationDocumentRequest,
+  downloadRecruiterApplicationDocument,
+  getRecruiterDocumentRequest,
+  getRecruiterDocumentOptions,
+  listRecruiterDocumentRequests,
+  reviewApplicationDocument,
+  shareApplicationDocumentsWithCustomer,
+} from '../documents/application-document.controller.js'
 
 const router = Router()
 
@@ -35,10 +44,18 @@ router.use((req, res, next) => {
 })
 
 router.get('/requirements', getRecruiterRequirements)
+router.get('/requirements/:requirementId', getRecruiterRequirements)
 router.get('/requirements/:requirementId/submissions', getRequirementSubmissions)
 router.get('/applications', getRecruiterApplications)
 router.get('/applications/:applicationId', getRecruiterApplicationDetails)
 router.patch('/applications/:applicationId/status', updateRecruiterApplicationStatus)
+router.get('/document-options', getRecruiterDocumentOptions)
+router.get('/applications/:applicationId/document-requests', listRecruiterDocumentRequests)
+router.post('/applications/:applicationId/document-requests', createApplicationDocumentRequest)
+router.get('/applications/:applicationId/document-requests/:requestId', getRecruiterDocumentRequest)
+router.get('/applications/:applicationId/documents/:fileId/download', downloadRecruiterApplicationDocument)
+router.patch('/applications/:applicationId/documents/:fileId/review', reviewApplicationDocument)
+router.post('/applications/:applicationId/document-requests/:requestId/share', shareApplicationDocumentsWithCustomer)
 router.post('/selections/:selectionId/offers', offerPdfUpload, createRecruiterOffer)
 router.get('/interviews', getRecruiterInterviews)
 router.post('/interviews', scheduleRecruiterInterview)

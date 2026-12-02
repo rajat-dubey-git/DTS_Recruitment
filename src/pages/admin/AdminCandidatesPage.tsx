@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Download, Search, ShieldCheck, UserRound } from 'lucide-react'
+import { Download, Mail, Search, ShieldCheck, UserRound } from 'lucide-react'
 import PaginationControls, { useListPagination } from '../../components/PaginationControls'
 import { useToast } from '../../context/ToastContext'
 import { formatDateTime } from '../../utils/dateTime'
@@ -16,6 +16,8 @@ type AdminCandidate = {
   current_state: string | null
   total_experience_years: number | string | null
   status: string
+  login_email?: string | null
+  must_change_password?: number | boolean | null
   application_count: number
   current_resume_id: number | null
   resume_verification_status: string | null
@@ -148,6 +150,23 @@ export default function AdminCandidatesPage() {
     }
   }
 
+  async function resendCredentials() {
+    if (selectedId === null) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await request<{ message: string; emailSent: boolean; emailWarning?: string }>(
+        `/api/admin/candidates/${selectedId}/resend-credentials`,
+        { method: 'POST' },
+      )
+      showToast(result.emailWarning ? `${result.message} ${result.emailWarning}` : result.message, result.emailWarning ? 'error' : 'success')
+    } catch (resendError) {
+      setError(resendError instanceof Error ? resendError.message : 'Unable to resend candidate credentials.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -212,6 +231,14 @@ export default function AdminCandidatesPage() {
                 <h2 className="text-xl font-bold text-slate-800">{details.candidate.first_name} {details.candidate.last_name || ''}</h2>
                 <p className="text-sm text-slate-500">{details.candidate.candidate_code} · {details.candidate.email || 'No email'} · {details.candidate.mobile}</p>
                 <p className="mt-2 text-sm text-slate-700">{details.candidate.profile_summary || 'No profile summary.'}</p>
+                {details.candidate.must_change_password && (
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <p className="text-sm text-slate-600">First-login credentials for {details.candidate.login_email || 'candidate account'} are still active.</p>
+                    <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void resendCredentials()}>
+                      <Mail size={15} /> Resend initial credentials
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">

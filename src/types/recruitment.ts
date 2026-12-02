@@ -107,6 +107,7 @@ export interface RecruiterCandidateDetails {
 
 export interface RequirementSubmission {
   application_id: number
+  application_number: string
   requirement_id: number
   candidate_id: number
   application_status: string
