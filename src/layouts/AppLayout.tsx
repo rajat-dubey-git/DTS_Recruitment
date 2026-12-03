@@ -1,6 +1,7 @@
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Fragment } from 'react'
 
 import {
   Bell,
@@ -84,9 +85,12 @@ export default function AppLayout() {
 
   const items = navByRole[user.role]
 
-  const currentPage = items.find(
-    (item) => item.path === location.pathname
-  )
+  const currentPage = items
+    .filter((item) => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`))
+    .sort((first, second) => second.path.length - first.path.length)[0]
+    ?? (location.pathname.startsWith('/app/recruiter/requirements/')
+      ? items.find((item) => item.path === '/app/assigned-requirements')
+      : undefined)
 
   const pageTitle = currentPage?.label ?? 'Workspace'
 
@@ -161,20 +165,23 @@ export default function AppLayout() {
 
         <div className="nav-caption">WORKSPACE</div>
 
-        <nav>
-          {items.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              end
-              onClick={() => setMobileNavOpen(false)}
-              className={({ isActive }) =>
-                `nav-item ${isActive ? 'active' : ''}`
-              }
-            >
-              <item.icon size={18} />
-              <span>{item.label}</span>
-            </NavLink>
+        <nav aria-label="Primary navigation">
+          {items.map((item, index) => (
+            <Fragment key={item.path}>
+              {(index === 0 || items[index - 1].group !== item.group) && (
+                <div className="nav-section-label">{item.group}</div>
+              )}
+              <NavLink
+                to={item.path}
+                onClick={() => setMobileNavOpen(false)}
+                className={({ isActive }) =>
+                  `nav-item ${isActive ? 'active' : ''}`
+                }
+              >
+                <item.icon size={18} />
+                <span>{item.label}</span>
+              </NavLink>
+            </Fragment>
           ))}
         </nav>
 
@@ -305,7 +312,9 @@ export default function AppLayout() {
 
         <ToastProvider>
           <section className="page-content">
-            <Outlet />
+            <Suspense fallback={<div className="database-message" role="status">Loading page…</div>}>
+              <Outlet />
+            </Suspense>
           </section>
         </ToastProvider>
 

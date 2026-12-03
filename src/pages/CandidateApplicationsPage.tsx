@@ -4,6 +4,7 @@ import { Activity, Clock, RotateCcw } from 'lucide-react'
 import { candidateApi } from '../api/candidate'
 import type { CandidateApplication, CandidateTimelineEvent } from '../api/candidate'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
+import ConfirmDialog from '../components/ConfirmDialog'
 import { useToast } from '../context/ToastContext'
 import { formatDateTime } from '../utils/dateTime'
 
@@ -15,6 +16,7 @@ export default function CandidateApplicationsPage() {
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
   const [loading, setLoading] = useState(true)
   const [busyApplication, setBusyApplication] = useState<number | null>(null)
+  const [pendingWithdraw, setPendingWithdraw] = useState<CandidateApplication | null>(null)
   const [error, setError] = useState('')
   const showToast = useToast()
   const applicationPage = useListPagination(applications)
@@ -87,7 +89,6 @@ export default function CandidateApplicationsPage() {
   }
 
   async function withdraw(application: CandidateApplication) {
-    if (!window.confirm(`Withdraw application for ${application.job_title}?`)) return
     setBusyApplication(application.application_id)
     setError('')
     try {
@@ -147,7 +148,7 @@ export default function CandidateApplicationsPage() {
                         type="button"
                         className="btn btn-outline"
                         disabled={busyApplication !== null}
-                        onClick={() => void withdraw(application)}
+                        onClick={() => setPendingWithdraw(application)}
                       >
                         <RotateCcw size={15} /> {busyApplication === application.application_id ? 'Withdrawing…' : 'Withdraw'}
                       </button>
@@ -187,6 +188,22 @@ export default function CandidateApplicationsPage() {
             />
           </div>
         )}
+      <ConfirmDialog
+        open={pendingWithdraw !== null}
+        title="Withdraw this application?"
+        description={pendingWithdraw
+          ? `This will withdraw your application for ${pendingWithdraw.job_title}.`
+          : ''}
+        confirmLabel="Withdraw application"
+        tone="danger"
+        onCancel={() => setPendingWithdraw(null)}
+        onConfirm={() => {
+          if (!pendingWithdraw) return
+          const application = pendingWithdraw
+          setPendingWithdraw(null)
+          void withdraw(application)
+        }}
+      />
     </div>
   )
 }

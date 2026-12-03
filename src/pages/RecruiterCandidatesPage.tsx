@@ -125,31 +125,40 @@ export default function RecruiterCandidatesPage() {
 
       <section className="panel" style={{ marginBottom: '1rem' }}>
         <form onSubmit={(event) => void runSearch(event)}>
-          <div className="customer-filters" style={{ flexWrap: 'wrap' }}>
-            <label className="form-field" style={{ flex: '1 1 190px' }}>
+          <div className="recruiter-candidate-search">
+            <label className="form-field recruiter-candidate-search-query">
               <span>Name or email</span>
-              <input value={query} onChange={(event) => setQuery(event.target.value)} />
-            </label>
-            <label className="form-field" style={{ flex: '1 1 150px' }}>
-              <span>Skill</span>
-              <input value={skill} onChange={(event) => setSkill(event.target.value)} />
-            </label>
-            <label className="form-field" style={{ flex: '1 1 150px' }}>
-              <span>Location</span>
-              <input value={location} onChange={(event) => setLocation(event.target.value)} />
-            </label>
-            <label className="form-field" style={{ flex: '0 1 120px' }}>
-              <span>Min. years</span>
-              <input type="number" min="0" step="0.5" value={experienceMin} onChange={(event) => setExperienceMin(event.target.value)} />
-            </label>
-            <label className="form-field" style={{ flex: '0 1 120px' }}>
-              <span>Max. years</span>
-              <input type="number" min="0" step="0.5" value={experienceMax} onChange={(event) => setExperienceMax(event.target.value)} />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search candidates"
+              />
             </label>
             <button type="submit" className="btn btn-primary" disabled={loading}>
               <Search size={15} /> Search
             </button>
           </div>
+          <details className="recruiter-candidate-advanced">
+            <summary>Advanced filters</summary>
+            <div className="recruiter-candidate-advanced-fields">
+              <label className="form-field">
+                <span>Skill</span>
+                <input value={skill} onChange={(event) => setSkill(event.target.value)} />
+              </label>
+              <label className="form-field">
+                <span>Location</span>
+                <input value={location} onChange={(event) => setLocation(event.target.value)} />
+              </label>
+              <label className="form-field">
+                <span>Minimum experience</span>
+                <input type="number" min="0" step="0.5" value={experienceMin} onChange={(event) => setExperienceMin(event.target.value)} />
+              </label>
+              <label className="form-field">
+                <span>Maximum experience</span>
+                <input type="number" min="0" step="0.5" value={experienceMax} onChange={(event) => setExperienceMax(event.target.value)} />
+              </label>
+            </div>
+          </details>
         </form>
       </section>
 
@@ -185,7 +194,7 @@ export default function RecruiterCandidatesPage() {
           <div className="database-read-only">You have no open assigned requirements available for submissions.</div>
         )}
 
-        <label className="database-read-only" style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '1rem' }}>
+        <label className="recruiter-candidate-consent">
           <input
             type="checkbox"
             checked={consentConfirmed}
@@ -199,21 +208,33 @@ export default function RecruiterCandidatesPage() {
         ) : candidates.length === 0 ? (
           <div className="customer-empty">No candidates match the selected search criteria.</div>
         ) : (
-          <div className="agreement-line-list">
+          <div className="recruiter-candidate-results">
             {candidatePage.items.map((candidate) => (
-              <article className="agreement-line-card" key={candidate.candidate_id}>
-                <div style={{ flex: 1 }}>
-                  <strong>{candidate.full_name}</strong>
-                  <p>{candidate.current_location || 'Location not listed'} · {candidate.total_experience_years} years experience</p>
-                  <p>{candidate.total_experience_years} years · {candidate.notice_period_days} days notice · Expected: {candidate.expected_ctc ?? 'Not listed'}</p>
-                  <small>{candidate.primary_skills || 'No skills listed'} · {candidate.status}</small>
-                  {candidate.match_score !== null && <small> · {candidate.match_score}% skill match</small>}
-                  {candidate.missing_mandatory_skills.length > 0 && <p className="form-error">Missing required skills: {candidate.missing_mandatory_skills.join(', ')}</p>}
-                  {candidate.profile_summary && <p>{candidate.profile_summary}</p>}
+              <article className="recruiter-candidate-result" key={candidate.candidate_id}>
+                <div className="recruiter-candidate-result-main">
+                  <div className="recruiter-candidate-result-heading">
+                    <strong>{candidate.full_name}</strong>
+                    <span className="recruiter-candidate-state">{candidate.status.replace(/_/g, ' ')}</span>
+                    {candidate.match_score !== null && (
+                      <span className="recruiter-match-score">{candidate.match_score}% match</span>
+                    )}
+                  </div>
+                  <p className="recruiter-candidate-result-meta">
+                    {candidate.current_location || 'Location not listed'} · {candidate.total_experience_years} years · {candidate.notice_period_days} days notice
+                  </p>
+                  <p className="recruiter-candidate-result-skills">
+                    {candidate.primary_skills || 'No skills listed'}
+                    {candidate.expected_ctc != null && <> · Expected CTC: {candidate.expected_ctc}</>}
+                  </p>
+                  {candidate.missing_mandatory_skills.length > 0 && (
+                    <p className="recruiter-missing-skills">
+                      Missing required skills: {candidate.missing_mandatory_skills.join(', ')}
+                    </p>
+                  )}
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="recruiter-candidate-result-actions">
                   <button type="button" className="btn btn-outline" onClick={() => setDetailCandidateId(candidate.candidate_id)}>
-                    View full profile
+                    View profile
                   </button>
                   <button
                     type="button"

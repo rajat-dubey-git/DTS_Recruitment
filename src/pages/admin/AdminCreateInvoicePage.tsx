@@ -13,6 +13,7 @@ import {
 import { Link } from 'react-router-dom'
 import { workspaceApi } from '../../api/workspace'
 import type { AdminInvoice, InvoiceableSelection } from '../../api/workspace'
+import ConfirmDialog from '../../components/ConfirmDialog'
 import AdminInvoiceRegister from './AdminInvoiceRegister'
 import { useToast } from '../../context/ToastContext'
 import { addDaysToDateInput, todayDateInputValue } from '../../utils/dateTime'
@@ -51,6 +52,7 @@ export default function AdminCreateInvoicePage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [issuingId, setIssuingId] = useState<number | null>(null)
+  const [pendingInvoice, setPendingInvoice] = useState<AdminInvoice | null>(null)
   const [error, setError] = useState('')
   const showToast = useToast()
 
@@ -174,7 +176,6 @@ export default function AdminCreateInvoicePage() {
   }
 
   const issueInvoice = async (invoice: AdminInvoice) => {
-    if (!window.confirm(`Issue invoice ${invoice.invoice_number} to ${invoice.company_name}?`)) return
     setIssuingId(invoice.invoice_id)
     setError('')
     try {
@@ -340,7 +341,22 @@ export default function AdminCreateInvoicePage() {
         loading={loading}
         issuingId={issuingId}
         recentOnly
-        onIssue={(invoice) => void issueInvoice(invoice)}
+        onIssue={setPendingInvoice}
+      />
+      <ConfirmDialog
+        open={pendingInvoice !== null}
+        title="Issue this invoice?"
+        description={pendingInvoice
+          ? `Invoice ${pendingInvoice.invoice_number} will be issued to ${pendingInvoice.company_name} and made available in the customer portal.`
+          : ''}
+        confirmLabel="Issue invoice"
+        onCancel={() => setPendingInvoice(null)}
+        onConfirm={() => {
+          if (!pendingInvoice) return
+          const invoice = pendingInvoice
+          setPendingInvoice(null)
+          void issueInvoice(invoice)
+        }}
       />
     </div>
   )

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { workspaceApi } from '../../api/workspace'
 import type { AdminInvoice } from '../../api/workspace'
+import ConfirmDialog from '../../components/ConfirmDialog'
 import AdminInvoiceRegister from './AdminInvoiceRegister'
 import { useToast } from '../../context/ToastContext'
 
@@ -9,6 +10,7 @@ export default function AdminInvoicesPage() {
   const [invoices, setInvoices] = useState<AdminInvoice[]>([])
   const [loading, setLoading] = useState(true)
   const [issuingId, setIssuingId] = useState<number | null>(null)
+  const [pendingInvoice, setPendingInvoice] = useState<AdminInvoice | null>(null)
   const [error, setError] = useState('')
   const showToast = useToast()
 
@@ -29,7 +31,6 @@ export default function AdminInvoicesPage() {
   }, [loadInvoices])
 
   const issueInvoice = async (invoice: AdminInvoice) => {
-    if (!window.confirm(`Issue invoice ${invoice.invoice_number} to ${invoice.company_name}?`)) return
     setIssuingId(invoice.invoice_id)
     setError('')
     try {
@@ -62,7 +63,22 @@ export default function AdminInvoicesPage() {
         invoices={invoices}
         loading={loading}
         issuingId={issuingId}
-        onIssue={(invoice) => void issueInvoice(invoice)}
+        onIssue={setPendingInvoice}
+      />
+      <ConfirmDialog
+        open={pendingInvoice !== null}
+        title="Issue this invoice?"
+        description={pendingInvoice
+          ? `Invoice ${pendingInvoice.invoice_number} will be issued to ${pendingInvoice.company_name} and made available in the customer portal.`
+          : ''}
+        confirmLabel="Issue invoice"
+        onCancel={() => setPendingInvoice(null)}
+        onConfirm={() => {
+          if (!pendingInvoice) return
+          const invoice = pendingInvoice
+          setPendingInvoice(null)
+          void issueInvoice(invoice)
+        }}
       />
     </div>
   )

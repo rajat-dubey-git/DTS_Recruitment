@@ -60,6 +60,26 @@ export default function CandidateDashboardPage() {
     { label: 'Scheduled interviews', value: dashboard.metrics.interviews ?? 0, icon: Users },
     { label: 'Resume', value: dashboard.resume_status, icon: FileText },
   ]
+  const nextStep = dashboard.profileCompletion < 100
+    ? {
+        title: 'Complete your profile',
+        description: 'Add the remaining details so recruiters can better assess your experience.',
+        label: 'Continue profile',
+        to: '/app/candidate/profile',
+      }
+    : dashboard.metrics.resumes === 0
+      ? {
+          title: 'Add your resume',
+          description: 'Upload a current resume to help recruiters review your application.',
+          label: 'Manage resume',
+          to: '/app/candidate/resume',
+        }
+      : {
+          title: 'Check your application progress',
+          description: 'Review application updates and see what needs your attention.',
+          label: 'View applications',
+          to: '/app/candidate/applications',
+        }
 
   return (
     <div className="space-y-6">
@@ -86,6 +106,20 @@ export default function CandidateDashboardPage() {
           </article>
         ))}
       </div>
+
+      <section className="candidate-next-step" aria-labelledby="candidate-next-step-heading">
+        <div className="candidate-next-step-copy">
+          <span className="candidate-next-step-icon"><ArrowRight size={18} /></span>
+          <div>
+            <p className="candidate-next-step-label">Suggested next step</p>
+            <h2 id="candidate-next-step-heading">{nextStep.title}</h2>
+            <p>{nextStep.description}</p>
+          </div>
+        </div>
+        <Link className="btn btn-primary" to={nextStep.to}>
+          {nextStep.label} <ArrowRight size={16} />
+        </Link>
+      </section>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <section className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-2">
@@ -123,7 +157,14 @@ export default function CandidateDashboardPage() {
 
         <section className="rounded-xl border border-slate-200 bg-white p-6">
           <h2 className="font-semibold text-slate-800">Complete your profile</h2>
-          <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100">
+          <div
+            className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100"
+            role="progressbar"
+            aria-label="Profile completion"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={dashboard.profileCompletion}
+          >
             <div className="h-full rounded-full bg-blue-600" style={{ width: `${dashboard.profileCompletion}%` }} />
           </div>
           <p className="mt-2 text-sm text-slate-600">{dashboard.profileCompletion}% complete</p>

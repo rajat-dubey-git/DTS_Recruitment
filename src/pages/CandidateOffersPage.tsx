@@ -3,6 +3,7 @@ import { Check, Download, Eye, X } from 'lucide-react'
 import { offerApi } from '../api/offers'
 import type { CandidateOffer } from '../api/offers'
 import PaginationControls, { useListPagination } from '../components/PaginationControls'
+import ConfirmDialog from '../components/ConfirmDialog'
 import { useToast } from '../context/ToastContext'
 import { formatDate, formatDateTime } from '../utils/dateTime'
 import DocumentPreviewDialog from '../components/DocumentPreviewDialog'
@@ -21,6 +22,10 @@ export default function CandidateOffersPage() {
   const [busyOfferId, setBusyOfferId] = useState<number | null>(null)
   const [customerFilter, setCustomerFilter] = useState('')
   const [previewOffer, setPreviewOffer] = useState<CandidateOffer | null>(null)
+  const [pendingResponse, setPendingResponse] = useState<{
+    offer: CandidateOffer
+    response: 'ACCEPTED' | 'DECLINED'
+  } | null>(null)
   const [error, setError] = useState('')
   const showToast = useToast()
   const customerOptions = [...new Set(offers.map((offer) => offer.company_name))].sort((a, b) => a.localeCompare(b))
@@ -60,8 +65,6 @@ export default function CandidateOffersPage() {
   }
 
   const respond = async (offer: CandidateOffer, response: 'ACCEPTED' | 'DECLINED') => {
-    const verb = response === 'ACCEPTED' ? 'accept' : 'decline'
-    if (!window.confirm(`Are you sure you want to ${verb} this offer?`)) return
     setBusyOfferId(offer.offer_id)
     setError('')
     try {
@@ -141,7 +144,7 @@ export default function CandidateOffersPage() {
                           type="button"
                           className="btn btn-primary"
                           disabled={busyOfferId !== null}
-                          onClick={() => void respond(offer, 'ACCEPTED')}
+                          onClick={() => setPendingResponse({ offer, response: 'ACCEPTED' })}
                         >
                           <Check size={15} /> Accept
                         </button>
@@ -149,7 +152,7 @@ export default function CandidateOffersPage() {
                           type="button"
                           className="btn btn-outline"
                           disabled={busyOfferId !== null}
-                          onClick={() => void respond(offer, 'DECLINED')}
+                          onClick={() => setPendingResponse({ offer, response: 'DECLINED' })}
                         >
                           <X size={15} /> Decline
                         </button>
@@ -174,6 +177,22 @@ export default function CandidateOffersPage() {
         url={previewOffer ? `/api/candidate/offers/${previewOffer.offer_id}/download` : null}
         mimeType="application/pdf"
         onClose={() => setPreviewOffer(null)}
+      />
+      <ConfirmDialog
+        open={pendingResponse !== null}
+        title={pendingResponse?.response === 'ACCEPTED' ? 'Accept this offer?' : 'Decline this offer?'}
+        description={pendingResponse
+          ? `This will record your ${pendingResponse.response === 'ACCEPTED' ? 'acceptance' : 'decline'} of ${pendingResponse.offer.offer_reference || `offer ${pendingResponse.offer.offer_id}`} for ${pendingResponse.offer.job_title} at ${pendingResponse.offer.company_name}.`
+          : ''}
+        confirmLabel={pendingResponse?.response === 'ACCEPTED' ? 'Accept offer' : 'Decline offer'}
+        tone={pendingResponse?.response === 'DECLINED' ? 'danger' : 'primary'}
+        onCancel={() => setPendingResponse(null)}
+        onConfirm={() => {
+          if (!pendingResponse) return
+          const { offer, response } = pendingResponse
+          setPendingResponse(null)
+          void respond(offer, response)
+        }}
       />
     </div>
   )
