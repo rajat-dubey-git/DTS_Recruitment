@@ -15,6 +15,7 @@ import PaginationControls, { useListPagination } from '../components/PaginationC
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { formatDate, formatDateTime } from '../utils/dateTime'
+import { v4 as uuidv4 } from 'uuid'
 
 type DraftLine = {
   serviceTypeId: string
@@ -395,7 +396,7 @@ export default function CustomerAgreementsPage({ mode }: { mode: CustomerAgreeme
     setSubmitting(true)
     setError('')
     try {
-      requestKey.current ??= crypto.randomUUID()
+      requestKey.current ??= uuidv4()
       const serviceLines: AgreementServiceLineInput[] = lines.map((line) => ({
         serviceTypeId: Number(line.serviceTypeId),
         jobProfileId: line.jobProfileId === 'CUSTOM' ? null : Number(line.jobProfileId),
