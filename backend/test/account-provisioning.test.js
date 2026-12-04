@@ -45,7 +45,8 @@ test('adds the duplicate suffix and stores only a bcrypt password hash', async (
 
   assert.equal(account.email, 'rajat.dubey.2@dtsshore.com')
   assert.equal(account.created, true)
-  assert.equal(account.initialPassword, '+919876543210')
+  assert.notEqual(account.initialPassword, '+919876543210')
+  assert.match(account.initialPassword, /^[A-Za-z0-9_-]{40,}$/)
   const insert = statements.find(({ sql }) => sql.includes('INSERT INTO users'))
   assert.notEqual(insert.params[3], account.initialPassword)
   assert.equal(await bcrypt.compare(account.initialPassword, insert.params[3]), true)

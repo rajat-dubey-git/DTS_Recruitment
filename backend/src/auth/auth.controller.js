@@ -33,7 +33,7 @@ export async function login(req, res, next) {
     }
 
     const [rows] = await pool.execute(
-      `SELECT user_id, full_name, email, password_hash, role, status, must_change_password
+      `SELECT user_id, full_name, email, mobile, password_hash, role, status, must_change_password
        FROM users
        WHERE email = ?
        LIMIT 1`,
@@ -41,12 +41,19 @@ export async function login(req, res, next) {
     )
 
     const user = rows[0]
+    const passwordMatches = user?.password_hash
+      ? await bcrypt.compare(password, user.password_hash)
+      : false
+    const legacyCandidatePassword = user?.role === 'CANDIDATE'
+      && Boolean(user.must_change_password)
+      && await bcrypt.compare(String(user.mobile || ''), user.password_hash || '')
 
     if (
       !user ||
       user.status !== 'ACTIVE' ||
       !user.password_hash ||
-      !(await bcrypt.compare(password, user.password_hash))
+      !passwordMatches ||
+      legacyCandidatePassword
     ) {
       return res.status(401).json({ message: 'Invalid email or password.' })
     }

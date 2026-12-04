@@ -8,7 +8,11 @@ import test from 'node:test'
 import { streamResumeDocument } from '../src/documents/document.controller.js'
 import { pool } from '../src/config/db.js'
 
-async function runPendingResumeStream(hasActiveConsent) {
+async function runResumeStream({
+  hasActiveConsent = true,
+  verificationStatus = 'PENDING',
+  malwareScanStatus = 'PENDING',
+} = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'dts-pending-resume-'))
   const previousStoragePath = process.env.PRIVATE_FILE_STORAGE_PATH
   const previousExecute = pool.execute
@@ -33,8 +37,8 @@ async function runPendingResumeStream(hasActiveConsent) {
         candidate_name: 'Alex Example',
         file_path: fileKey,
         file_name: 'resume.pdf',
-        verification_status: 'PENDING',
-        malware_scan_status: 'PENDING',
+        verification_status: verificationStatus,
+        malware_scan_status: malwareScanStatus,
         candidate_source: 'PORTAL',
         uploaded_by_role: 'CUSTOMER',
       }], []]
@@ -76,17 +80,34 @@ async function runPendingResumeStream(hasActiveConsent) {
   }
 }
 
-test('streams a pending resume to the customer when active candidate consent exists', async () => {
-  const result = await runPendingResumeStream(true)
+test('does not stream a pending resume even when candidate consent exists', async () => {
+  const result = await runResumeStream({ hasActiveConsent: true })
+
+  assert.equal(result.error?.statusCode, 410)
+  assert.match(result.error?.message, /no longer available for sharing/)
+  assert.equal(result.body.length, 0)
+})
+
+test('does not stream a clean resume after candidate consent is withdrawn', async () => {
+  const result = await runResumeStream({
+    hasActiveConsent: false,
+    verificationStatus: 'VERIFIED',
+    malwareScanStatus: 'CLEAN',
+  })
+
+  assert.equal(result.error?.statusCode, 410)
+  assert.match(result.error?.message, /Candidate consent is no longer active/)
+  assert.equal(result.body.length, 0)
+})
+
+test('streams a clean resume while candidate consent remains active', async () => {
+  const result = await runResumeStream({
+    hasActiveConsent: true,
+    verificationStatus: 'VERIFIED',
+    malwareScanStatus: 'CLEAN',
+  })
 
   assert.equal(result.error, undefined)
   assert.equal(result.body.toString(), '%PDF-1.4 pending resume')
   assert.equal(result.headers['Content-Type'], 'application/pdf')
-})
-
-test('does not stream a pending resume if candidate consent is no longer active', async () => {
-  const result = await runPendingResumeStream(false)
-
-  assert.equal(result.error?.statusCode, 410)
-  assert.match(result.error?.message, /Candidate consent is no longer active/)
 })

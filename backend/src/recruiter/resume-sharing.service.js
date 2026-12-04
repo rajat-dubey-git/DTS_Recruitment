@@ -4,19 +4,9 @@ function httpError(statusCode, message) {
   return Object.assign(new Error(message), { statusCode })
 }
 
-export function isResumeDocumentShareable(document, { allowPendingWithConsent = false } = {}) {
-  if (document.verification_status === 'VERIFIED' && document.malware_scan_status === 'CLEAN') {
-    return true
-  }
-  if (document.candidate_source === 'RECRUITER_ADDED'
-    && document.uploaded_by_role === 'RECRUITER'
-    && document.verification_status === 'PENDING'
-    && document.malware_scan_status === 'PENDING') {
-    return true
-  }
-  return allowPendingWithConsent
-    && ['PENDING', 'VERIFIED'].includes(document.verification_status)
-    && ['PENDING', 'CLEAN'].includes(document.malware_scan_status)
+export function isResumeDocumentShareable(document) {
+  return document.verification_status === 'VERIFIED'
+    && document.malware_scan_status === 'CLEAN'
 }
 
 export async function createCustomerResumeShare(connection, applicationId, sharedByUserId) {
@@ -86,10 +76,10 @@ export async function createCustomerResumeShare(connection, applicationId, share
      LIMIT 1`,
     [application.candidate_id],
   )
-  if (!documents[0] || !isResumeDocumentShareable(documents[0], { allowPendingWithConsent: true })) {
+  if (!documents[0] || !isResumeDocumentShareable(documents[0])) {
     return {
       shareId: null,
-      reason: 'The current resume is unavailable because verification or security scanning failed.',
+      reason: 'The current resume cannot be shared until verification and malware scanning are complete.',
     }
   }
 

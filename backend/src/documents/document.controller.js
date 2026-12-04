@@ -71,9 +71,7 @@ export async function streamResumeDocument(req, res, next) {
     } else if (req.authUser.role !== 'ADMIN') {
       throw httpError(403, 'You do not have permission to view this resume.')
     }
-    const pendingResume = share.verification_status !== 'VERIFIED'
-      || share.malware_scan_status !== 'CLEAN'
-    if (!isResumeDocumentShareable(share, { allowPendingWithConsent: true })) {
+    if (!isResumeDocumentShareable(share)) {
       throw httpError(410, 'This resume is no longer available for sharing.')
     }
 
@@ -100,17 +98,15 @@ export async function streamResumeDocument(req, res, next) {
       throw httpError(410, 'This resume share has expired. Ask the recruiter to create a new share.')
     }
 
-    if (pendingResume) {
-      const [consents] = await pool.execute(
-        `SELECT candidate_consent_id
-         FROM candidate_consents
-         WHERE candidate_id = ? AND requirement_id = ? AND customer_id = ?
-           AND withdrawn_at IS NULL
-         LIMIT 1`,
-        [share.candidate_id, share.requirement_id, share.customer_id],
-      )
-      if (!consents[0]) throw httpError(410, 'Candidate consent is no longer active for this resume share.')
-    }
+    const [consents] = await pool.execute(
+      `SELECT candidate_consent_id
+       FROM candidate_consents
+       WHERE candidate_id = ? AND requirement_id = ? AND customer_id = ?
+         AND withdrawn_at IS NULL
+       LIMIT 1`,
+      [share.candidate_id, share.requirement_id, share.customer_id],
+    )
+    if (!consents[0]) throw httpError(410, 'Candidate consent is no longer active for this resume share.')
 
     const fullPath = resolvePrivateStoragePath(share.file_path)
     let fileStats

@@ -112,6 +112,34 @@ test('login stores a refresh-token hash and issues secure session cookies', asyn
   }
 })
 
+test('rejects legacy candidate logins using their mobile number as the first password', async () => {
+  const originalExecute = pool.execute
+  const mobile = '+919876543210'
+  try {
+    pool.execute = async () => [[{
+      ...user,
+      role: 'CANDIDATE',
+      mobile,
+      must_change_password: 1,
+      password_hash: await bcrypt.hash(mobile, 4),
+    }], []]
+
+    const res = responseRecorder()
+    let forwardedError
+    await login({
+      body: { email: user.email, password: mobile },
+      get: () => 'test-agent',
+    }, res, (error) => { forwardedError = error })
+
+    assert.equal(forwardedError, undefined)
+    assert.equal(res.statusCode, 401)
+    assert.deepEqual(res.body, { message: 'Invalid email or password.' })
+    assert.equal(res.cookies.size, 0)
+  } finally {
+    pool.execute = originalExecute
+  }
+})
+
 test('refresh rotates the stored hash and issues a new access token', async () => {
   const restoreSecret = withTestSecret()
   const originalGetConnection = pool.getConnection

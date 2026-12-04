@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs'
+import { randomBytes } from 'node:crypto'
 
 function accountError(statusCode, message) {
   return Object.assign(new Error(message), { statusCode })
@@ -22,6 +23,10 @@ export function candidateLoginEmail(firstName, lastName, candidateId, suffix = 0
   const suffixText = suffix > 0 ? `.${suffix}` : ''
   const localPart = `${base.slice(0, Math.max(1, 64 - suffixText.length))}${suffixText}`
   return `${localPart}@dtsshore.com`
+}
+
+export function generateCandidateTemporaryPassword() {
+  return randomBytes(32).toString('base64url')
 }
 
 export async function ensureCandidateLoginAccount(connection, candidate) {
@@ -69,7 +74,8 @@ export async function ensureCandidateLoginAccount(connection, candidate) {
   }
 
   const mobile = String(candidate.mobile).trim()
-  const passwordHash = await bcrypt.hash(mobile, 12)
+  const initialPassword = generateCandidateTemporaryPassword()
+  const passwordHash = await bcrypt.hash(initialPassword, 12)
   const fullName = [candidate.first_name, candidate.last_name]
     .filter(Boolean)
     .join(' ')
@@ -106,7 +112,7 @@ export async function ensureCandidateLoginAccount(connection, candidate) {
         'UPDATE candidates SET user_id = ?, updated_at = CURRENT_TIMESTAMP WHERE candidate_id = ? AND user_id IS NULL',
         [userId, candidate.candidate_id],
       )
-      return { userId, email, userStatus: 'ACTIVE', created: true, initialPassword: mobile }
+      return { userId, email, userStatus: 'ACTIVE', created: true, initialPassword }
     } catch (error) {
       if (error.code === 'ER_DUP_ENTRY') continue
       throw error
